@@ -1,0 +1,2344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>数轨星图 MathOrbit — Phase 0 可玩原型</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    @keyframes floatPop {
+      0% { opacity: 0; transform: translate(-50%, 8px) scale(0.85); }
+      20% { opacity: 1; transform: translate(-50%, -8px) scale(1.06); }
+      80% { opacity: 1; transform: translate(-50%, -26px) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -42px) scale(0.95); }
+    }
+    @keyframes shakeX {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.12); opacity: 0; }
+      100% { transform: scale(1.12); opacity: 0; }
+    }
+    @keyframes collapseIn {
+      0% { opacity: 0.2; transform: scale(1.08); letter-spacing: 0.08em; }
+      100% { opacity: 1; transform: scale(1); letter-spacing: 0; }
+    }
+    .anim-pop { animation: floatPop 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .anim-shake { animation: shakeX 0.38s ease-in-out; }
+    .anim-collapse { animation: collapseIn 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    .math-card {
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, opacity 0.18s ease, border-color 0.18s ease;
+    }
+    .math-card:not(:disabled):hover {
+      transform: translateY(-3px);
+      box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.22);
+    }
+    .math-card:not(:disabled):active {
+      transform: translateY(0px) scale(0.98);
+    }
+
+    .frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      line-height: 1.05;
+      margin: 0 2px;
+      font-size: 0.88em;
+    }
+    .frac > span:first-child {
+      border-bottom: 1.5px solid currentColor;
+      padding: 0 3px 1px;
+    }
+    .frac > span:last-child {
+      padding: 1px 3px 0;
+    }
+
+    input[type="range"] {
+      accent-color: var(--primary);
+    }
+
+    .star-node {
+      cursor: pointer;
+      transition: transform 0.2s ease, filter 0.2s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .star-node:hover {
+      transform: scale(1.1);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div id="app" class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4">
+
+    <!-- Top Header & Navigation -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-base shrink-0">
+          Ω
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base font-bold tracking-tight truncate">数轨星图 MathOrbit</h1>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">高一主干 MVP</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] truncate">数形实时联动 · 跨章连击破局 · 知识点串联实验版</p>
+        </div>
+      </div>
+
+      <!-- View Tabs -->
+      <nav class="flex items-center gap-1 bg-[var(--content)] p-1 rounded-lg border border-[var(--border)] overflow-x-auto max-w-full">
+        <button id="tab-map" onclick="switchView('map')" class="px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">
+          知识星图
+        </button>
+        <button id="tab-play" onclick="switchView('play')" class="px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">
+          星轨挑战
+        </button>
+        <button id="tab-codex" onclick="switchView('codex')" class="px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors">
+          避坑图鉴 <span id="codex-badge" class="ml-1 font-mono tabular-nums opacity-80">0/5</span>
+        </button>
+      </nav>
+
+      <!-- Global Stats -->
+      <div class="flex items-center gap-3 text-xs">
+        <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]">
+          <span class="text-[var(--muted-foreground)]">星尘</span>
+          <span id="hud-stardust" class="font-mono font-bold tabular-nums text-[var(--warning)]">0</span>
+        </div>
+        <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]">
+          <span class="text-[var(--muted-foreground)]">星链</span>
+          <span id="hud-bridges" class="font-mono font-bold tabular-nums text-[var(--primary)]">0/3</span>
+        </div>
+        <button id="btn-sound" onclick="toggleSound()" title="开关合成音效" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
+          🔊 音效
+        </button>
+      </div>
+    </header>
+
+    <!-- VIEW 1: KNOWLEDGE STAR MAP -->
+    <section id="view-map" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold">高一核心主干 · 知识串联星图</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">点击任意星辰节点可直接试玩；通关跨星域关卡将点亮金色共振星链。</p>
+          </div>
+          <div class="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--primary)"></span> 高一主干</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--warning)"></span> 金色星链</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block border border-dashed border-[var(--muted-foreground)]"></span> 高二/三预留</span>
+          </div>
+        </div>
+
+        <!-- Interactive SVG Constellation -->
+        <div class="w-full overflow-x-auto rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+          <svg id="star-map-svg" viewBox="0 0 760 410" class="w-full min-w-[540px] h-auto select-none">
+            <!-- Outer Grade 2/3 Expansion Links (Dashed) -->
+            <g stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.75">
+              <line x1="600" y1="215" x2="700" y2="120" />
+              <line x1="395" y1="120" x2="540" y2="50" />
+              <line x1="395" y1="120" x2="685" y2="55" />
+              <line x1="255" y1="275" x2="365" y2="365" />
+              <line x1="600" y1="215" x2="685" y2="335" />
+            </g>
+
+            <!-- Base Structural Links -->
+            <g stroke="var(--border)" stroke-width="2.5">
+              <line x1="105" y1="205" x2="255" y2="275" />
+              <line x1="105" y1="205" x2="395" y2="120" />
+              <line x1="255" y1="275" x2="395" y2="120" />
+              <line x1="395" y1="120" x2="475" y2="290" />
+              <line x1="475" y1="290" x2="600" y2="215" />
+              <line x1="395" y1="120" x2="600" y2="215" />
+            </g>
+
+            <!-- Golden Resonance Bridges (Dynamic via JS) -->
+            <g id="map-golden-bridges">
+              <!-- Bridge 1: II <-> III (Lv3) -->
+              <path id="bridge-1" d="M 255 275 Q 305 170 395 120" fill="none" stroke="var(--border)" stroke-width="4" stroke-dasharray="6 4" opacity="0.4" />
+              <!-- Bridge 2: IV <-> II & I (Lv4) -->
+              <path id="bridge-2" d="M 475 290 Q 365 320 255 275" fill="none" stroke="var(--border)" stroke-width="4" stroke-dasharray="6 4" opacity="0.4" />
+              <!-- Bridge 3: V <-> All (Lv5) -->
+              <path id="bridge-3" d="M 600 215 Q 485 100 395 120 M 600 215 Q 430 355 255 275" fill="none" stroke="var(--border)" stroke-width="4" stroke-dasharray="6 4" opacity="0.4" />
+            </g>
+
+            <!-- Bridge Labels -->
+            <g font-size="12" text-anchor="middle" fill="var(--muted-foreground)">
+              <text id="bridge-label-1" x="296" y="182">星链#1 对勾觉醒</text>
+              <text id="bridge-label-2" x="366" y="318">星链#2 换元降维</text>
+              <text id="bridge-label-3" x="512" y="138">星链#3 五域合击</text>
+            </g>
+
+            <!-- Outer Preview Nodes (Grade 2/3) -->
+            <g opacity="0.65" font-size="12" text-anchor="middle" fill="var(--muted-foreground)">
+              <circle cx="540" cy="50" r="18" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3" stroke-width="1.5" />
+              <text x="540" y="54">数列</text>
+
+              <circle cx="685" cy="55" r="18" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3" stroke-width="1.5" />
+              <text x="685" y="59">导数</text>
+
+              <circle cx="700" cy="120" r="18" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3" stroke-width="1.5" />
+              <text x="700" y="124">向量</text>
+
+              <circle cx="365" cy="365" r="20" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3" stroke-width="1.5" />
+              <text x="365" y="369">解析几何</text>
+
+              <circle cx="685" cy="335" r="18" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3" stroke-width="1.5" />
+              <text x="685" y="339">复数</text>
+            </g>
+
+            <!-- 5 Interactive Grade 1 Star Nodes -->
+            <g id="map-nodes-layer"></g>
+          </svg>
+        </div>
+
+        <!-- Quick Level Ribbon -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2" id="quick-level-strip"></div>
+      </div>
+
+      <!-- Right Detail Panel -->
+      <aside class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col justify-between gap-4">
+        <div id="map-detail-body" class="space-y-4"></div>
+        <div class="pt-3 border-t border-[var(--border)] space-y-2">
+          <button id="btn-launch-selected" onclick="startSelectedLevel()" class="w-full py-2.5 px-4 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold text-sm hover:opacity-90 transition-opacity">
+            进入该星轨关卡
+          </button>
+          <p class="text-xs text-[var(--muted-foreground)] text-center">
+            提示：所有 5 个代表关卡均已开放试玩，推荐从 Lv.1 顺序体验串联渐进感。
+          </p>
+        </div>
+      </aside>
+    </section>
+
+    <!-- VIEW 2: GAMEPLAY ARENA -->
+    <section id="view-play" class="hidden space-y-4">
+      <!-- Level Top Bar & Multiplier HUD -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button onclick="switchView('map')" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs font-medium hover:bg-[var(--secondary)] transition-colors shrink-0">
+            ← 星图
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="play-domain-tag" class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">星域 I</span>
+              <h2 id="play-title" class="text-sm sm:text-base font-bold truncate">关卡标题</h2>
+            </div>
+            <p id="play-objective" class="text-xs text-[var(--muted-foreground)] mt-0.5">当前目标</p>
+          </div>
+        </div>
+
+        <!-- Balatro-style Score & Multiplier HUD -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs font-mono tabular-nums">
+            <span class="text-[var(--muted-foreground)]">基础</span>
+            <span id="score-base" class="font-bold text-[var(--foreground)]">0</span>
+            <span class="text-[var(--muted-foreground)]">×</span>
+            <span id="score-chain" class="font-bold" style="color:var(--chart-1)">1.0</span>
+            <span class="text-[var(--muted-foreground)]">×</span>
+            <span id="score-synergy" class="font-bold text-[var(--warning)]">1.0</span>
+            <span class="text-[var(--muted-foreground)]">=</span>
+            <span id="score-total" class="font-bold text-[var(--success)] text-sm">0</span>
+          </div>
+          <button onclick="showHint()" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs hover:border-[var(--primary)] transition-colors">
+            💡 直觉提示
+          </button>
+          <button onclick="resetCurrentLevel()" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs hover:border-[var(--error)] transition-colors">
+            ↻ 重置
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Split Workspace: Left Visual Viewport (形) + Right Algebra & Cards Console (数) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- LEFT: Real-time Visual Viewport (Canvas) -->
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 relative">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2">
+              <span id="viewport-badge" class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+              <span id="viewport-title" class="text-xs font-semibold">数形视界 · 实时坐标系</span>
+            </div>
+            <span id="viewport-readout" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]"></span>
+          </div>
+
+          <!-- Canvas Container -->
+          <div id="canvas-wrap" class="relative w-full h-[300px] sm:h-[360px] rounded-lg bg-[var(--content)] border border-[var(--border)] overflow-hidden">
+            <canvas id="math-canvas" class="w-full h-full block"></canvas>
+            <!-- Fog overlay when "Eye of Algebra-Geometry" is locked in Lv3 Phase 1 -->
+            <div id="canvas-fog" class="hidden absolute inset-0 bg-[var(--content)]/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center gap-2">
+              <div class="text-2xl">🔭</div>
+              <div class="text-sm font-bold">「数形之眼」尚未睁开</div>
+              <p class="text-xs text-[var(--muted-foreground)] max-w-xs">
+                先尝试在右侧用熟悉的代数卡牌求解；当纯代数工具遇到边界障碍时，几何视界将被激活！
+              </p>
+            </div>
+            <!-- Floating Score Pop Container -->
+            <div id="pop-layer" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
+          </div>
+
+          <!-- Interactive Parameter Controls under Canvas (Dynamic per level) -->
+          <div id="canvas-controls" class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-2.5 empty:hidden"></div>
+        </div>
+
+        <!-- RIGHT: Algebra Transform Stage & Card Hand (数) -->
+        <div id="console-panel" class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+          <!-- Step Progress & Boss Bar -->
+          <div id="stage-header" class="space-y-2"></div>
+
+          <!-- Live Algebraic Expression Box -->
+          <div id="expr-box" class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-4 text-center space-y-2">
+            <div class="text-xs text-[var(--muted-foreground)]" id="expr-label">当前目标表达式</div>
+            <div id="expr-main" class="text-lg sm:text-xl font-bold font-mono tracking-tight"></div>
+            <div id="expr-domain" class="text-xs font-mono text-[var(--primary)]"></div>
+          </div>
+
+          <!-- Dynamic Sub-Panel (Balance locks, endpoint picker, etc.) -->
+          <div id="sub-mechanic-panel" class="space-y-2 empty:hidden"></div>
+
+          <!-- Feedback / Narrative Log -->
+          <div id="feedback-banner" class="rounded-lg px-3 py-2.5 text-xs border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] leading-relaxed">
+            准备就绪。观察结构，选择最合适的法则卡牌或调节视界参数。
+          </div>
+
+          <!-- Card Hand -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold">可用法则卡牌</span>
+              <span class="text-[var(--muted-foreground)]">红=变形 · 蓝=边界 · 金=视界 · 紫=星链</span>
+            </div>
+            <div id="card-hand" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+          </div>
+
+          <!-- Victory Card (shown on level clear) -->
+          <div id="victory-box" class="hidden rounded-xl border border-[var(--success)] bg-[var(--content)] p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-sm text-[var(--success)]" id="victory-title">★ 星轨校准完成！</div>
+              <span class="font-mono font-bold text-sm text-[var(--warning)]" id="victory-score">+0 星尘</span>
+            </div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed" id="victory-summary"></p>
+            <div class="flex items-center gap-2 pt-1">
+              <button id="btn-next-level" onclick="goNextLevel()" class="flex-1 py-2 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90 transition-opacity">
+                挑战下一星轨 →
+              </button>
+              <button onclick="switchView('map')" class="py-2 px-3 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-medium hover:bg-[var(--secondary)] transition-colors">
+                返回星图
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: DARK MATTER PITFALL CODEX -->
+    <section id="view-codex" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold">暗物质避坑图鉴（高一经典易错点收集）</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">踩中陷阱不是失败，而是发现暗物质；下次主动预判格挡即可点亮金色徽章并翻倍得分！</p>
+          </div>
+          <span id="codex-progress-text" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-[var(--content)] border border-[var(--border)]">已收录 0 / 5</span>
+        </div>
+        <div id="codex-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. WEB AUDIO SYNTHESIZER (Tactile procedural feedback, zero external assets)
+    // =========================================================================
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playTone(freq, duration = 0.14, type = 'triangle', gainVal = 0.08, delay = 0) {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(gainVal, ctx.currentTime + delay + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + delay);
+        osc.stop(ctx.currentTime + delay + duration + 0.02);
+      } catch (e) {}
+    }
+
+    const sfx = {
+      card: () => { playTone(520, 0.1, 'triangle', 0.07); playTone(780, 0.12, 'sine', 0.06, 0.05); },
+      combo: () => { playTone(587, 0.12, 'triangle', 0.08); playTone(880, 0.16, 'sine', 0.08, 0.07); playTone(1174, 0.2, 'sine', 0.07, 0.14); },
+      parry: () => { playTone(660, 0.09, 'sine', 0.09); playTone(990, 0.14, 'triangle', 0.09, 0.06); playTone(1320, 0.24, 'sine', 0.08, 0.12); },
+      pitfall: () => { playTone(210, 0.18, 'sawtooth', 0.06); playTone(165, 0.26, 'sawtooth', 0.06, 0.12); },
+      victory: () => { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playTone(f, 0.28, 'triangle', 0.08, i * 0.08)); }
+    };
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('btn-sound').textContent = soundEnabled ? '🔊 音效' : '🔇 静音';
+    }
+
+    // =========================================================================
+    // 2. STATIC METADATA: LEVELS & DARK MATTER CODEX
+    // =========================================================================
+    const LEVELS = [
+      {
+        id: 1,
+        code: 'Lv.1',
+        domain: '星域 I · 集合与逻辑',
+        shortName: '集合切割',
+        title: '交错光带：区间与空集直觉',
+        mode: '数轴解谜 + 边界锁',
+        x: 105, y: 205,
+        concepts: ['集合交集 A ∩ B', '开闭区间边界', '空集 ∅ 直觉'],
+        linksTo: '为全高中「定义域/值域/解集容器」打下底层武器。',
+        bridgeId: null,
+        hint: '交集取两条光带的公共重叠部分：左端点看较大的那个，右端点看较小的那个，端点处必须两边都包含才能用实心闭括号！若两段毫无重叠，则是空集 ∅。'
+      },
+      {
+        id: 2,
+        code: 'Lv.2',
+        domain: '星域 II · 不等式与二次域',
+        shortName: '三个二次',
+        title: '三个二次的共鸣：抛物线与恒成立',
+        mode: '实时坐标系调参',
+        x: 255, y: 275,
+        concepts: ['二次函数/方程/不等式统一', '判别式 Δ 与根', '恒成立问题 (Δ < 0)'],
+        linksTo: '打通“图、根、解集”三位一体，是后面换元降维的终极落脚点。',
+        bridgeId: null,
+        hint: '第一阶段让抛物线与 x 轴交于 1 和 3（代入 f(1)=0 算出 c=3）；第二阶段要让整个抛物线严格悬浮在 x 轴上方，注意 c=4 时顶点刚好碰触 x 轴，f(2)=0 并不满足 > 0！'
+      },
+      {
+        id: 3,
+        code: 'Lv.3',
+        domain: '星域 II × III · 金色星链 #1',
+        shortName: '对勾觉醒',
+        title: '失效的天平：均值不等式 × 对勾函数',
+        mode: '策略反转 + 数形觉醒',
+        x: 395, y: 120,
+        concepts: ['基本不等式“一正二定三相等”', '取等条件越界', '对勾函数单调性'],
+        linksTo: '首次跨星域串联！均值失效时切换函数单调性，合成紫卡【对勾函数】。',
+        bridgeId: 1,
+        hint: '先勇敢打出「均值天平」触发取等检验（x=2 落在 [3,5] 之外）；随后开启「数形之眼」观察图像，发现区间 [3,5] 在对勾函数的上升段，最小值必在左端点 x=3 处取得！'
+      },
+      {
+        id: 4,
+        code: 'Lv.4',
+        domain: '星域 IV × II × I · 金色星链 #2',
+        shortName: '指数换元',
+        title: '指数套娃的坍缩：换元降维连击',
+        mode: '卡牌构筑 Combo 战',
+        x: 475, y: 290,
+        concepts: ['指数结构识别 4ˣ=(2ˣ)²', '换元法与新元范围 t>0', '二次不等式与指数单调性'],
+        linksTo: '把陌生指数式瞬间折叠成熟悉的星域 II 二次不等式，体验降维打击！',
+        bridgeId: 2,
+        hint: '4ˣ 就是 (2ˣ)²！先打出「换元术」令 t = 2ˣ，接着别忘了用蓝卡「定义域封印」锁住 t > 0（可触发完美格挡！），再因式分解，最后用「单调剥壳」还原 x。'
+      },
+      {
+        id: 5,
+        code: 'Lv.5',
+        domain: '五域终极 Boss · 金色星链 #3',
+        shortName: '混沌谐波体',
+        title: '终极 Boss：混沌谐波体（五域合击）',
+        mode: '两阶段 Boss：单位圆 + 参变分离激光',
+        x: 600, y: 215,
+        concepts: ['二倍角公式统一函数名', '单位圆锁定 t=sin x ∈ [0,1]', '参变分离与抛物线闭区间最值'],
+        linksTo: '一题贯通高一全部五大星域：三角 → 换元 → 集合锁域 → 参变分离 → 二次最值！',
+        bridgeId: 3,
+        hint: '一阶段：用 cos2x = 1 - 2sin²x 统一为 sinx，换元 t=sinx 后在单位圆扫出 t∈[0,1]。二阶段：参变分离得 m = 2t² - 2t - 1，拖动水平激光 y=m，记住同时看清顶点 (0.5, -1.5) 与端点 -1！'
+      }
+    ];
+
+    const CODEX = [
+      {
+        id: 'p1',
+        code: '#01',
+        name: '漏掉的边界点',
+        domain: '星域 I · 集合',
+        desc: '交集运算中，只有当两个集合同时包含端点时，交集端点才能取闭区间 [ ]；只要有一边是空心开端点，结果就是开区间。'
+      },
+      {
+        id: 'p2',
+        code: '#02',
+        name: '相切漏点',
+        domain: '星域 II · 三个二次',
+        desc: 'f(x) > 0 恒成立要求抛物线严格在 x 轴上方（Δ < 0）。当 Δ = 0 时顶点与 x 轴相切，该点函数值为 0，会漏掉严格大于条件！'
+      },
+      {
+        id: 'p3',
+        code: '#03',
+        name: '取不到的等号',
+        domain: '星域 II × III · 均值与函数',
+        desc: '使用基本不等式求最值，必须验证“一正、二定、三相等”。若取等条件不在给定定义域内，立刻切入对勾函数单调性求解！'
+      },
+      {
+        id: 'p4',
+        code: '#04',
+        name: '换元遗忘新元范围',
+        domain: '星域 IV × I · 指对换元',
+        desc: '令 t = 2ˣ 或 t = sin x 后，必须第一时间用定义域封印锁定新变量范围（t > 0 或 t ∈ [-1,1]），否则容易把无效负根带入下一步！'
+      },
+      {
+        id: 'p5',
+        code: '#05',
+        name: '只看端点漏顶点',
+        domain: '星域 V × II · 闭区间二次最值',
+        desc: '求二次函数在闭区间 [0, 1] 上的值域时，绝不能只代端点 t=0 和 t=1，必须先检查对称轴是否落在区间内部（本题顶点 t=0.5 恰是最低点 -3/2）！'
+      }
+    ];
+
+    // =========================================================================
+    // 3. GLOBAL GAME STATE
+    // =========================================================================
+    const state = {
+      view: 'map',
+      selectedMapLevel: 1,
+      currentLevelId: 1,
+      stardust: 0,
+      completed: new Set(),
+      bridges: new Set(),
+      codexStatus: {}, // id -> 'triggered' | 'parried'
+      // Per-level runtime state
+      scoreBase: 0,
+      scoreChain: 1.0,
+      scoreSynergy: 1.0,
+      clearedThisRun: false,
+      lv: {}
+    };
+
+    // =========================================================================
+    // 4. THEME-AWARE CANVAS HELPER & ANIMATION PARTICLES
+    // =========================================================================
+    const canvas = document.getElementById('math-canvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+    let animFrameId = null;
+
+    function getThemeColors() {
+      const style = getComputedStyle(document.documentElement);
+      const isLight = document.documentElement.classList.contains('light');
+      const v = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
+      return {
+        isLight,
+        bg: v('--content', isLight ? '#f8fafc' : '#111827'),
+        fg: v('--foreground', isLight ? '#0f172a' : '#f1f5f9'),
+        muted: v('--muted-foreground', isLight ? '#64748b' : '#94a3b8'),
+        border: v('--border', isLight ? '#cbd5e1' : '#334155'),
+        primary: v('--primary', '#3b82f6'),
+        success: v('--success', '#10b981'),
+        warning: v('--warning', '#f59e0b'),
+        error: v('--error', '#ef4444'),
+        c1: v('--chart-1', '#3b82f6'),
+        c2: v('--chart-2', '#10b981'),
+        c3: v('--chart-3', '#f59e0b'),
+        c4: v('--chart-4', '#ef4444'),
+        c5: v('--chart-5', '#06b6d4')
+      };
+    }
+
+    function resizeCanvas() {
+      const wrap = document.getElementById('canvas-wrap');
+      if (!wrap || wrap.clientWidth === 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(wrap.clientWidth * dpr);
+      canvas.height = Math.floor(wrap.clientHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawCanvas();
+    }
+
+    function spawnParticles(nx, ny, color, count = 20) {
+      const wrap = document.getElementById('canvas-wrap');
+      const w = wrap.clientWidth || 400;
+      const h = wrap.clientHeight || 320;
+      const px = nx * w;
+      const py = ny * h;
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const spd = 1.5 + Math.random() * 3.5;
+        particles.push({
+          x: px, y: py,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 1,
+          size: 2.5 + Math.random() * 2.5,
+          color
+        });
+      }
+      if (!animFrameId) tickParticles();
+    }
+
+    function tickParticles() {
+      drawCanvas();
+      particles = particles.filter(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.95;
+        p.vy *= 0.95;
+        p.life -= 0.032;
+        return p.life > 0;
+      });
+      if (particles.length > 0) {
+        animFrameId = requestAnimationFrame(tickParticles);
+      } else {
+        animFrameId = null;
+        drawCanvas();
+      }
+    }
+
+    function showPop(text, tone = 'primary') {
+      const layer = document.getElementById('pop-layer');
+      const el = document.createElement('div');
+      const colorMap = {
+        primary: 'var(--primary)',
+        success: 'var(--success)',
+        warning: 'var(--warning)',
+        error: 'var(--error)'
+      };
+      el.className = 'anim-pop absolute left-1/2 top-1/2 px-3 py-1 rounded-full font-bold text-xs sm:text-sm shadow-lg border bg-[var(--card)] whitespace-nowrap';
+      el.style.color = colorMap[tone] || 'var(--foreground)';
+      el.style.borderColor = colorMap[tone] || 'var(--border)';
+      el.textContent = text;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 1400);
+    }
+
+    function shakeConsole() {
+      const panel = document.getElementById('console-panel');
+      panel.classList.remove('anim-shake');
+      void panel.offsetWidth;
+      panel.classList.add('anim-shake');
+    }
+
+    // =========================================================================
+    // 5. SCORE & CODEX HELPERS
+    // =========================================================================
+    function addScore(baseDelta, chainSet, synergySet, label, tone = 'primary') {
+      state.scoreBase += baseDelta;
+      if (chainSet !== null) state.scoreChain = Math.max(state.scoreChain, chainSet);
+      if (synergySet !== null) state.scoreSynergy = Math.max(state.scoreSynergy, synergySet);
+      updateScoreHUD();
+      if (label) showPop(label, tone);
+    }
+
+    function getTotalScore() {
+      return Math.round(state.scoreBase * state.scoreChain * state.scoreSynergy);
+    }
+
+    function updateScoreHUD() {
+      document.getElementById('score-base').textContent = state.scoreBase;
+      document.getElementById('score-chain').textContent = state.scoreChain.toFixed(1);
+      document.getElementById('score-synergy').textContent = state.scoreSynergy.toFixed(1);
+      document.getElementById('score-total').textContent = getTotalScore();
+      document.getElementById('hud-stardust').textContent = state.stardust;
+      document.getElementById('hud-bridges').textContent = `${state.bridges.size}/3`;
+      const unlockedCount = Object.keys(state.codexStatus).length;
+      document.getElementById('codex-badge').textContent = `${unlockedCount}/5`;
+    }
+
+    function recordPitfall(pitfallId, isParry = false) {
+      const prev = state.codexStatus[pitfallId];
+      const item = CODEX.find(c => c.id === pitfallId);
+      if (!item) return;
+      if (isParry) {
+        state.codexStatus[pitfallId] = 'parried';
+        if (prev !== 'parried') {
+          state.stardust += 40;
+          showPop(`★ 完美格挡：${item.name} (+40星尘)`, 'success');
+        }
+      } else {
+        if (!prev) {
+          state.codexStatus[pitfallId] = 'triggered';
+          state.stardust += 30;
+          showPop(`暗物质收录：${item.name} (+30探索星尘)`, 'warning');
+        }
+      }
+      updateScoreHUD();
+    }
+
+    function setFeedback(html, tone = 'neutral') {
+      const box = document.getElementById('feedback-banner');
+      box.innerHTML = html;
+      box.style.borderColor = tone === 'error' ? 'var(--error)'
+        : tone === 'success' ? 'var(--success)'
+        : tone === 'warning' ? 'var(--warning)'
+        : 'var(--border)';
+    }
+
+    function completeLevel(summaryHtml) {
+      if (state.clearedThisRun) return;
+      state.clearedThisRun = true;
+      const lvl = LEVELS.find(l => l.id === state.currentLevelId);
+      const earned = Math.max(getTotalScore(), 120);
+      state.stardust += earned;
+      state.completed.add(lvl.id);
+      if (lvl.bridgeId) state.bridges.add(lvl.bridgeId);
+      sfx.victory();
+      spawnParticles(0.5, 0.45, getThemeColors().warning, 32);
+      updateScoreHUD();
+
+      document.getElementById('victory-title').textContent = lvl.bridgeId
+        ? `★ 金色星链 #${lvl.bridgeId} 已点亮！星轨校准完成`
+        : `★ ${lvl.code} 星辰已点亮！`;
+      document.getElementById('victory-score').textContent = `+${earned} 星尘`;
+      document.getElementById('victory-summary').innerHTML = summaryHtml;
+      const nextBtn = document.getElementById('btn-next-level');
+      if (lvl.id < LEVELS.length) {
+        nextBtn.textContent = `进入下一星轨 (Lv.${lvl.id + 1}) →`;
+        nextBtn.classList.remove('hidden');
+      } else {
+        nextBtn.textContent = '查看完整星图成就';
+      }
+      document.getElementById('victory-box').classList.remove('hidden');
+      drawCanvas();
+    }
+
+    function goNextLevel() {
+      if (state.currentLevelId < LEVELS.length) {
+        loadLevel(state.currentLevelId + 1);
+      } else {
+        switchView('map');
+      }
+    }
+
+    // =========================================================================
+    // 6. VIEW NAVIGATION & STAR MAP RENDERING
+    // =========================================================================
+    function switchView(view) {
+      state.view = view;
+      ['map', 'play', 'codex'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== view);
+        const tab = document.getElementById(`tab-${v}`);
+        if (v === view) {
+          tab.classList.add('bg-[var(--primary)]', 'text-[var(--primary-foreground)]');
+          tab.classList.remove('text-[var(--muted-foreground)]');
+        } else {
+          tab.classList.remove('bg-[var(--primary)]', 'text-[var(--primary-foreground)]');
+          tab.classList.add('text-[var(--muted-foreground)]');
+        }
+      });
+      if (view === 'map') renderStarMap();
+      if (view === 'codex') renderCodex();
+      if (view === 'play') {
+        requestAnimationFrame(resizeCanvas);
+      }
+    }
+
+    function renderStarMap() {
+      const layer = document.getElementById('map-nodes-layer');
+      layer.innerHTML = '';
+
+      // Update golden bridges
+      [1, 2, 3].forEach(bId => {
+        const path = document.getElementById(`bridge-${bId}`);
+        const label = document.getElementById(`bridge-label-${bId}`);
+        if (state.bridges.has(bId)) {
+          path.setAttribute('stroke', 'var(--warning)');
+          path.setAttribute('stroke-dasharray', 'none');
+          path.setAttribute('opacity', '1');
+          label.setAttribute('fill', 'var(--warning)');
+        } else {
+          path.setAttribute('stroke', 'var(--border)');
+          path.setAttribute('stroke-dasharray', '6 4');
+          path.setAttribute('opacity', '0.45');
+          label.setAttribute('fill', 'var(--muted-foreground)');
+        }
+      });
+
+      // Render nodes
+      LEVELS.forEach(lv => {
+        const isDone = state.completed.has(lv.id);
+        const isSelected = state.selectedMapLevel === lv.id;
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'star-node');
+        g.onclick = () => {
+          state.selectedMapLevel = lv.id;
+          sfx.card();
+          renderStarMap();
+        };
+
+        if (isSelected) {
+          const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          ring.setAttribute('cx', lv.x);
+          ring.setAttribute('cy', lv.y);
+          ring.setAttribute('r', '33');
+          ring.setAttribute('fill', 'none');
+          ring.setAttribute('stroke', isDone ? 'var(--warning)' : 'var(--primary)');
+          ring.setAttribute('stroke-width', '2.5');
+          ring.setAttribute('stroke-dasharray', '5 4');
+          g.appendChild(ring);
+        }
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', lv.x);
+        circle.setAttribute('cy', lv.y);
+        circle.setAttribute('r', lv.id === 5 ? '27' : '24');
+        circle.setAttribute('fill', isDone ? 'var(--warning)' : isSelected ? 'var(--primary)' : 'var(--card)');
+        circle.setAttribute('stroke', isDone ? 'var(--warning)' : 'var(--primary)');
+        circle.setAttribute('stroke-width', '2.5');
+        g.appendChild(circle);
+
+        const codeTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        codeTxt.setAttribute('x', lv.x);
+        codeTxt.setAttribute('y', lv.y + 4);
+        codeTxt.setAttribute('text-anchor', 'middle');
+        codeTxt.setAttribute('font-size', '12');
+        codeTxt.setAttribute('font-weight', '700');
+        codeTxt.setAttribute('fill', (isDone || isSelected) ? 'var(--primary-foreground)' : 'var(--foreground)');
+        codeTxt.textContent = isDone ? `${lv.code} ★` : lv.code;
+        g.appendChild(codeTxt);
+
+        const nameTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        nameTxt.setAttribute('x', lv.x);
+        nameTxt.setAttribute('y', lv.y + (lv.id === 5 ? 44 : 41));
+        nameTxt.setAttribute('text-anchor', 'middle');
+        nameTxt.setAttribute('font-size', '12');
+        nameTxt.setAttribute('font-weight', isSelected ? '700' : '500');
+        nameTxt.setAttribute('fill', 'var(--foreground)');
+        nameTxt.textContent = lv.shortName;
+        g.appendChild(nameTxt);
+
+        layer.appendChild(g);
+      });
+
+      // Render quick strip
+      const strip = document.getElementById('quick-level-strip');
+      strip.innerHTML = LEVELS.map(lv => {
+        const done = state.completed.has(lv.id);
+        const sel = state.selectedMapLevel === lv.id;
+        return `
+          <button onclick="state.selectedMapLevel=${lv.id}; sfx.card(); renderStarMap();"
+            class="px-2.5 py-2 rounded-lg border text-left transition-colors ${sel ? 'border-[var(--primary)] bg-[var(--secondary)]' : 'border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)]'}">
+            <div class="flex items-center justify-between text-xs font-bold">
+              <span>${lv.code}</span>
+              <span class="${done ? 'text-[var(--warning)]' : 'text-[var(--muted-foreground)]'}">${done ? '★' : '○'}</span>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] truncate mt-0.5">${lv.shortName}</div>
+          </button>
+        `;
+      }).join('');
+
+      // Render detail pane
+      const lv = LEVELS.find(l => l.id === state.selectedMapLevel);
+      const isDone = state.completed.has(lv.id);
+      document.getElementById('map-detail-body').innerHTML = `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">${lv.domain}</span>
+            <span class="text-xs font-mono ${isDone ? 'text-[var(--success)] font-bold' : 'text-[var(--muted-foreground)]'}">
+              ${isDone ? '✓ 已点亮星辰' : '待校准'}
+            </span>
+          </div>
+          <h3 class="text-base font-bold leading-snug">${lv.title}</h3>
+          <div class="text-xs text-[var(--muted-foreground)]">关卡形态：${lv.mode}</div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--muted-foreground)]">涵盖核心知识点</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${lv.concepts.map(c => `<span class="text-xs px-2 py-1 rounded-md bg-[var(--content)] border border-[var(--border)]">${c}</span>`).join('')}
+          </div>
+        </div>
+
+        <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 space-y-1">
+          <div class="text-xs font-semibold text-[var(--warning)]">✦ 知识串联价值</div>
+          <p class="text-xs text-[var(--foreground)] leading-relaxed">${lv.linksTo}</p>
+        </div>
+      `;
+      document.getElementById('btn-launch-selected').textContent = isDone ? `重玩 ${lv.code} · ${lv.shortName}` : `开始挑战 ${lv.code} · ${lv.shortName}`;
+    }
+
+    function startSelectedLevel() {
+      loadLevel(state.selectedMapLevel);
+    }
+
+    function renderCodex() {
+      const unlocked = Object.keys(state.codexStatus).length;
+      document.getElementById('codex-progress-text').textContent = `已收录 ${unlocked} / ${CODEX.length}`;
+      document.getElementById('codex-grid').innerHTML = CODEX.map(item => {
+        const st = state.codexStatus[item.id];
+        const statusBadge = st === 'parried'
+          ? `<span class="text-xs px-2 py-0.5 rounded-full bg-[var(--success)]/15 text-[var(--success)] font-semibold">★ 完美格挡</span>`
+          : st === 'triggered'
+          ? `<span class="text-xs px-2 py-0.5 rounded-full bg-[var(--warning)]/15 text-[var(--warning)] font-semibold">已收录陷阱</span>`
+          : `<span class="text-xs px-2 py-0.5 rounded-full bg-[var(--content)] text-[var(--muted-foreground)]">未发现</span>`;
+        return `
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-4 space-y-2 ${st ? '' : 'opacity-70'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-mono text-[var(--muted-foreground)]">${item.code} · ${item.domain}</span>
+              ${statusBadge}
+            </div>
+            <div class="text-sm font-bold">${st ? item.name : '？？？ (待关卡中触发或格挡)'}</div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              ${st ? item.desc : '在对应星轨关卡中遇到陷阱或主动预判使用边界卡即可解锁此避坑法则。'}
+            </p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 7. LEVEL LOADER & DISPATCHER
+    // =========================================================================
+    function loadLevel(id) {
+      state.currentLevelId = id;
+      state.selectedMapLevel = id;
+      state.scoreBase = 0;
+      state.scoreChain = 1.0;
+      state.scoreSynergy = 1.0;
+      state.clearedThisRun = false;
+      particles = [];
+
+      document.getElementById('victory-box').classList.add('hidden');
+      document.getElementById('canvas-fog').classList.add('hidden');
+      document.getElementById('canvas-controls').innerHTML = '';
+      document.getElementById('sub-mechanic-panel').innerHTML = '';
+
+      const lvMeta = LEVELS.find(l => l.id === id);
+      document.getElementById('play-domain-tag').textContent = lvMeta.domain;
+      document.getElementById('play-title').textContent = `${lvMeta.code} · ${lvMeta.title}`;
+
+      if (id === 1) initLevel1();
+      if (id === 2) initLevel2();
+      if (id === 3) initLevel3();
+      if (id === 4) initLevel4();
+      if (id === 5) initLevel5();
+
+      updateScoreHUD();
+      switchView('play');
+      requestAnimationFrame(resizeCanvas);
+    }
+
+    function resetCurrentLevel() {
+      sfx.card();
+      loadLevel(state.currentLevelId);
+    }
+
+    function showHint() {
+      const lvMeta = LEVELS.find(l => l.id === state.currentLevelId);
+      sfx.card();
+      setFeedback(`<strong>💡 直觉提示：</strong>${lvMeta.hint}`, 'warning');
+    }
+
+    function renderCards(cards) {
+      const colorBorders = {
+        red: 'var(--chart-4)',
+        blue: 'var(--chart-1)',
+        gold: 'var(--warning)',
+        purple: 'var(--chart-5)'
+      };
+      const tagLabel = { red: '变形', blue: '边界', gold: '视界', purple: '星链' };
+      const hand = document.getElementById('card-hand');
+      hand.innerHTML = cards.map((c, idx) => `
+        <button ${c.disabled ? 'disabled' : ''} onclick="handleCardClick(${idx})"
+          class="math-card text-left rounded-lg border bg-[var(--content)] p-3 space-y-1 ${c.disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer hover:bg-[var(--secondary)]'}"
+          style="border-left: 4px solid ${colorBorders[c.color] || 'var(--primary)'}; border-color: ${c.highlight ? colorBorders[c.color] : 'var(--border)'}; border-left-color: ${colorBorders[c.color]};">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold">${c.name}</span>
+            <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--card)] text-[var(--muted-foreground)]">${tagLabel[c.color]}</span>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] leading-snug">${c.desc}</div>
+        </button>
+      `).join('');
+      state.lv._currentCards = cards;
+    }
+
+    function handleCardClick(idx) {
+      const card = state.lv._currentCards?.[idx];
+      if (!card || card.disabled || state.clearedThisRun) return;
+      card.onPlay();
+    }
+
+    function setExpression(label, mainHtml, domainText = '') {
+      const labelEl = document.getElementById('expr-label');
+      const main = document.getElementById('expr-main');
+      const changed = labelEl.textContent !== label || main.dataset.lastHtml !== mainHtml;
+      const structuralChange = labelEl.textContent !== label;
+      labelEl.textContent = label;
+      if (changed) {
+        main.innerHTML = mainHtml;
+        main.dataset.lastHtml = mainHtml;
+        if (structuralChange) {
+          main.classList.remove('anim-collapse');
+          void main.offsetWidth;
+          main.classList.add('anim-collapse');
+        }
+      }
+      document.getElementById('expr-domain').textContent = domainText;
+    }
+
+    // =========================================================================
+    // LEVEL 1: 集合切割 (星域 I)
+    // =========================================================================
+    function initLevel1() {
+      state.lv = {
+        stage: 1, // 1 = A∩B, 2 = C∩D (empty set)
+        sliced: false,
+        leftClosed: false,
+        rightClosed: true
+      };
+      document.getElementById('viewport-title').textContent = '一维数轴视界 · 区间光带';
+      renderLevel1UI();
+    }
+
+    function renderLevel1UI() {
+      const lv = state.lv;
+      document.getElementById('stage-header').innerHTML = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold">任务进度：阶段 ${lv.stage} / 2</span>
+          <span class="text-[var(--muted-foreground)]">${lv.stage === 1 ? '重叠区间提取' : '无重叠边界识别'}</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-[var(--content)] overflow-hidden">
+          <div class="h-full bg-[var(--primary)] transition-all" style="width:${lv.stage === 1 ? (lv.sliced ? 50 : 20) : 85}%"></div>
+        </div>
+      `;
+
+      if (lv.stage === 1) {
+        document.getElementById('play-objective').textContent = '阶段 1/2：切割出集合 A 与 B 的交集，并精准锁定左右端点的开闭状态。';
+        document.getElementById('viewport-readout').textContent = 'A = (-2, 3] , B = [1, +∞)';
+        setExpression(
+          '求两集合的交集 A ∩ B',
+          'A = (-2, 3] &nbsp;∩&nbsp; B = [1, +∞)',
+          lv.sliced ? '光带已切割出重叠区 [1 ↔ 3]，请确认左右端点是实心闭还是空心开！' : '先打出「交集切割刀」提取公共重叠光带'
+        );
+
+        if (!lv.sliced) {
+          document.getElementById('sub-mechanic-panel').innerHTML = '';
+          setFeedback('观察数轴上蓝色光带 <strong>A=(-2, 3]</strong> 与青色光带 <strong>B=[1, +∞)</strong>，打出合适的集合运算牌。');
+          renderCards([
+            {
+              name: '交集切割刀 (A ∩ B)',
+              color: 'blue',
+              desc: '只保留两条光带同时覆盖的重叠能量段',
+              highlight: true,
+              onPlay: () => {
+                lv.sliced = true;
+                sfx.card();
+                addScore(60, 1.5, 1.0, '区间切割！Chain ×1.5', 'primary');
+                spawnParticles(0.55, 0.52, getThemeColors().warning, 18);
+                renderLevel1UI();
+                drawCanvas();
+              }
+            },
+            {
+              name: '并集焊接器 (A ∪ B)',
+              color: 'red',
+              desc: '把两条光带合并为 (-2, +∞)',
+              onPlay: () => {
+                sfx.pitfall();
+                shakeConsole();
+                setFeedback('题目要求的是<strong>交集 ∩</strong>（同时满足 A 且 B），不是并集 ∪ 哦！再选一次。', 'warning');
+              }
+            }
+          ]);
+        } else {
+          document.getElementById('sub-mechanic-panel').innerHTML = `
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-2.5">
+              <div class="text-xs font-semibold">锁定交集端点开闭性（结果区间：1 到 3）</div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <button onclick="state.lv.leftClosed=!state.lv.leftClosed; sfx.card(); renderLevel1UI(); drawCanvas();"
+                  class="py-2 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] font-mono">
+                  左端点 1：${lv.leftClosed ? '● 闭 [1' : '○ 开 (1'}
+                </button>
+                <button onclick="state.lv.rightClosed=!state.lv.rightClosed; sfx.card(); renderLevel1UI(); drawCanvas();"
+                  class="py-2 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] font-mono">
+                  右端点 3：${lv.rightClosed ? '● 闭 3]' : '○ 开 3)'}
+                </button>
+              </div>
+              <div class="text-xs text-center font-mono text-[var(--primary)]">
+                当前选择：${lv.leftClosed ? '[' : '('}1, 3${lv.rightClosed ? ']' : ')'}
+              </div>
+            </div>
+          `;
+          setFeedback('端点 <strong>1</strong> 在 A 内部且在 B 上为实心；端点 <strong>3</strong> 在 A 上为实心且在 B 内部。切换上方开关后点击确认！');
+          renderCards([
+            {
+              name: '定义域封印：确认区间',
+              color: 'blue',
+              desc: '提交当前开闭端点锁定交集结果',
+              highlight: true,
+              onPlay: () => {
+                if (lv.leftClosed && lv.rightClosed) {
+                  sfx.combo();
+                  recordPitfall('p1', true);
+                  addScore(70, 2.0, 1.0, '精准锁域 [1, 3]！', 'success');
+                  lv.stage = 2;
+                  lv.sliced = false;
+                  renderLevel1UI();
+                  drawCanvas();
+                } else {
+                  sfx.pitfall();
+                  shakeConsole();
+                  recordPitfall('p1', false);
+                  setFeedback('<strong>暗物质反噬！</strong>1 同时属于 A 和 B，3 也同时属于 A 和 B，因此两端都应是实心闭区间 <strong>[1, 3]</strong>！', 'error');
+                }
+              }
+            }
+          ]);
+        }
+      } else {
+        // Stage 2: Empty set
+        document.getElementById('play-objective').textContent = '阶段 2/2：当两条区间光带完全错开时，正确识别交集结果。';
+        document.getElementById('viewport-readout').textContent = 'C = (-∞, -1) , D = [2, +∞)';
+        setExpression('求两集合的交集 C ∩ D', 'C = (-∞, -1) &nbsp;∩&nbsp; D = [2, +∞)', '观察数轴：两条光带是否存在任何公共点？');
+        document.getElementById('sub-mechanic-panel').innerHTML = '';
+        setFeedback('进入阶段 2！两条光带分居数轴两侧毫无交集，打出正确的集合核心卡完成校准。');
+        renderCards([
+          {
+            name: '空集核心 ∅',
+            color: 'blue',
+            desc: '不含任何元素的集合，所有后续边界讨论的隐形杀手',
+            highlight: true,
+            onPlay: () => {
+              addScore(90, 2.5, 1.2, '空集直觉 ×1.2！', 'success');
+              completeLevel('你已掌握<strong>集合区间切割</strong>与<strong>空集 ∅ 直觉</strong>！这套「区间容器」将成为之后所有函数定义域与不等式解集的通用底座。');
+            }
+          },
+          {
+            name: '全集核心 ℝ',
+            color: 'red',
+            desc: '包含全体实数 (-∞, +∞)',
+            onPlay: () => {
+              sfx.pitfall();
+              shakeConsole();
+              setFeedback('找不到任何一个数既小于 -1 又大于等于 2，所以公共部分为空，应选择<strong>空集核心 ∅</strong>！', 'warning');
+            }
+          }
+        ]);
+      }
+    }
+
+    // =========================================================================
+    // LEVEL 2: 三个二次的共鸣 (星域 II)
+    // =========================================================================
+    function initLevel2() {
+      state.lv = {
+        stage: 1, // 1 = match roots (1,3) by setting c=3; 2 = strict >0 for all R (c>4)
+        c: 0.5
+      };
+      document.getElementById('viewport-title').textContent = '三个二次同频仪 · 动态抛物线';
+      renderLevel2UI();
+    }
+
+    function renderLevel2UI() {
+      const lv = state.lv;
+      const delta = +(16 - 4 * lv.c).toFixed(2);
+      const deltaTag = delta > 0 ? `Δ = ${delta} > 0 (两实根)` : delta === 0 ? `Δ = 0 (顶点相切 x=2)` : `Δ = ${delta} < 0 (无实根 · 全悬浮)`;
+
+      document.getElementById('stage-header').innerHTML = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold">任务进度：阶段 ${lv.stage} / 2</span>
+          <span class="font-mono font-semibold" style="color:${delta < 0 ? 'var(--success)' : delta === 0 ? 'var(--warning)' : 'var(--primary)'}">${deltaTag}</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-[var(--content)] overflow-hidden">
+          <div class="h-full bg-[var(--primary)] transition-all" style="width:${lv.stage === 1 ? 35 : 80}%"></div>
+        </div>
+      `;
+
+      document.getElementById('viewport-readout').textContent = `f(x) = x² - 4x + ${lv.c.toFixed(1)}`;
+
+      // Slider under canvas (preserve DOM element during drag)
+      if (!document.getElementById('lv2-slider')) {
+        document.getElementById('canvas-controls').innerHTML = `
+          <div class="flex items-center justify-between text-xs">
+            <label class="font-semibold" for="lv2-slider">调节常数项参数 c（上下平移抛物线）</label>
+            <span id="lv2-slider-val" class="font-mono font-bold text-[var(--primary)]"></span>
+          </div>
+          <input id="lv2-slider" type="range" min="-1" max="7" step="0.5" value="${lv.c}" class="w-full"
+            oninput="state.lv.c = parseFloat(this.value); renderLevel2UI(); drawCanvas();" />
+          <div class="flex justify-between text-xs font-mono text-[var(--muted-foreground)]">
+            <span>-1.0</span><span>c=3 (根1,3)</span><span>c=4 (相切)</span><span>7.0</span>
+          </div>
+        `;
+      }
+      document.getElementById('lv2-slider-val').innerHTML = `c = ${lv.c.toFixed(1)} &nbsp;|&nbsp; 顶点 (2, ${(lv.c - 4).toFixed(1)})`;
+
+      if (lv.stage === 1) {
+        document.getElementById('play-objective').textContent = '阶段 1/2：拖动参数 c 使方程 f(x)=0 的两根精准命中 x₁=1, x₂=3，再提取 f(x) < 0 解集！';
+        setExpression(
+          '当前二次函数（目标靶点：x = 1 与 x = 3）',
+          `f(x) = x² - 4x + ${lv.c.toFixed(1)}`,
+          delta >= 0 ? `当前实根：x₁ = ${(2 - Math.sqrt(Math.max(0, delta)) / 2).toFixed(2)}, x₂ = ${(2 + Math.sqrt(Math.max(0, delta)) / 2).toFixed(2)}` : '当前与 x 轴无交点'
+        );
+        renderCards([
+          {
+            name: '解集提取：f(x) < 0 → (1, 3)',
+            color: 'gold',
+            desc: '当抛物线穿过 (1,0) 和 (3,0) 时激活，捕获 x 轴下方区间',
+            highlight: Math.abs(lv.c - 3) < 0.01,
+            onPlay: () => {
+              if (Math.abs(lv.c - 3) < 0.01) {
+                sfx.combo();
+                addScore(80, 1.8, 1.0, '三者同频！根 (1,3) 命中', 'success');
+                spawnParticles(0.5, 0.55, getThemeColors().success, 22);
+                lv.stage = 2;
+                setFeedback('漂亮！现在进入阶段 2：拖动 c 抬升抛物线，令 <strong>f(x) > 0 对一切实数 x 恒成立</strong>，再打出恒成立封印！', 'success');
+                renderLevel2UI();
+                drawCanvas();
+              } else {
+                sfx.pitfall();
+                shakeConsole();
+                setFeedback(`当前 c = ${lv.c.toFixed(1)}，抛物线还没精准穿过 <strong>x=1</strong> 和 <strong>x=3</strong> 的金色靶环，请拖动下方滑块微调！`, 'warning');
+              }
+            }
+          }
+        ]);
+      } else {
+        document.getElementById('play-objective').textContent = '阶段 2/2：令 x² - 4x + c > 0 对 ∀x ∈ ℝ 恒成立，小心 Δ = 0 的相切陷阱！';
+        setExpression(
+          '目标：f(x) > 0 对全体实数 ℝ 恒成立',
+          `x² - 4x + ${lv.c.toFixed(1)} > 0`,
+          delta < 0 ? '抛物线完全悬浮于 x 轴上方！解集为 ℝ' : delta === 0 ? '警告：顶点 (2, 0) 刚好触碰 x 轴！' : '仍有部分曲线落在 x 轴下方'
+        );
+        renderCards([
+          {
+            name: '恒成立封印 (Δ < 0)',
+            color: 'blue',
+            desc: '当开口向上抛物线完全悬浮于 x 轴上方时封印全数轴',
+            highlight: delta < 0,
+            onPlay: () => {
+              if (delta < 0) {
+                recordPitfall('p2', true);
+                addScore(100, 2.5, 1.4, '恒成立封印 · Δ < 0！', 'success');
+                completeLevel('你亲手调出了<strong>“三个二次”的几何本质</strong>：抛物线位置决定了判别式 Δ、方程的根与不等式解集。尤其是 <strong>Δ < 0 与 Δ = 0 的严格区别</strong>，已彻底刻入直觉！');
+              } else if (delta === 0) {
+                sfx.pitfall();
+                shakeConsole();
+                recordPitfall('p2', false);
+                setFeedback('<strong>警报！触发暗物质 #02「相切漏点」：</strong>当 c = 4 时顶点 (2, 0) 刚好触碰 x 轴，此时 f(2) = 0，<strong>不满足严格大于 0</strong>！请再往上抬一点（c > 4）。', 'error');
+              } else {
+                sfx.pitfall();
+                shakeConsole();
+                setFeedback('抛物线还有一段掉在 x 轴下方（f(x) ≤ 0），请继续增大 c 把整条曲线抬到 x 轴上方！', 'warning');
+              }
+            }
+          }
+        ]);
+      }
+    }
+
+    // =========================================================================
+    // LEVEL 3: 失效的天平 · 对勾觉醒 (星域 II × III 金色星链 #1)
+    // =========================================================================
+    function initLevel3() {
+      state.lv = {
+        phase: 1, // 1 = try AM-GM & hit failure; 2 = awaken eye; 3 = probe hook function & pick x=3
+        amgmTried: false,
+        probeX: 4.2
+      };
+      document.getElementById('viewport-title').textContent = '数形之眼 · 对勾函数视界';
+      document.getElementById('canvas-fog').classList.remove('hidden');
+      renderLevel3UI();
+    }
+
+    function renderLevel3UI() {
+      const lv = state.lv;
+      document.getElementById('stage-header').innerHTML = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold">跨星域剧情关：阶段 ${lv.phase} / 3</span>
+          <span class="text-[var(--warning)] font-semibold">${lv.phase === 3 ? '紫卡【对勾函数】已锻造' : '不等式 × 函数共振'}</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-[var(--content)] overflow-hidden">
+          <div class="h-full bg-[var(--warning)] transition-all" style="width:${lv.phase * 33}%"></div>
+        </div>
+      `;
+
+      setExpression(
+        '求闭区间上的最小值',
+        `f(x) = x + <span class="frac"><span>4</span><span>x</span></span>`,
+        '给定定义域：x ∈ [3, 5]'
+      );
+
+      if (lv.phase === 1) {
+        document.getElementById('play-objective').textContent = '先用熟悉的「均值天平」求最小值，检验“一正二定三相等”！';
+        document.getElementById('viewport-readout').textContent = '视界锁定中...';
+        document.getElementById('canvas-controls').innerHTML = '';
+        document.getElementById('sub-mechanic-panel').innerHTML = `
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">一正</div>
+              <div class="font-bold mt-0.5 text-[var(--success)]">x > 0 ✓</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">二定</div>
+              <div class="font-bold mt-0.5 text-[var(--success)]">积 = 4 ✓</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">三相等</div>
+              <div class="font-bold mt-0.5 text-[var(--muted-foreground)]">待检验...</div>
+            </div>
+          </div>
+        `;
+        setFeedback('看到 <strong>x + 4/x</strong>，肌肉记忆是不是立刻想到基本不等式？试着打出「均值天平」看看会发生什么！');
+        renderCards([
+          {
+            name: '均值天平 (a + b ≥ 2√ab)',
+            color: 'red',
+            desc: '试图直接放缩出最小值 2√4 = 4',
+            highlight: true,
+            onPlay: () => {
+              lv.amgmTried = true;
+              lv.phase = 2;
+              sfx.pitfall();
+              shakeConsole();
+              recordPitfall('p3', false);
+              addScore(40, 1.0, 1.0, '天平碎裂！取等点 x=2 越界', 'error');
+              renderLevel3UI();
+            }
+          }
+        ]);
+      } else if (lv.phase === 2) {
+        document.getElementById('play-objective').textContent = '均值天平失效！立刻开启星域 III 的「数形之眼」观察函数单调性！';
+        document.getElementById('sub-mechanic-panel').innerHTML = `
+          <div class="rounded-lg border border-[var(--error)] bg-[var(--content)] p-3 grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="p-2 rounded bg-[var(--card)]">
+              <div class="text-[var(--muted-foreground)]">一正</div>
+              <div class="font-bold text-[var(--success)]">通过 ✓</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--card)]">
+              <div class="text-[var(--muted-foreground)]">二定</div>
+              <div class="font-bold text-[var(--success)]">积=4 ✓</div>
+            </div>
+            <div class="p-2 rounded bg-[var(--card)] border border-[var(--error)]">
+              <div class="text-[var(--error)] font-bold">三相等 ✗</div>
+              <div class="font-mono text-[var(--error)]">x=2 ∉ [3,5]</div>
+            </div>
+          </div>
+        `;
+        setFeedback('<strong>天平失衡！</strong>等号成立条件 x = 4/x ⇒ <strong>x = 2 不在区间 [3, 5] 内</strong>，最小值绝不是 4！星域 III 共鸣已触发，快开启「数形之眼」！', 'warning');
+        renderCards([
+          {
+            name: '数形之眼 · 唤醒对勾视界',
+            color: 'gold',
+            desc: '展开二维坐标系，透视 y = x + 4/x 的真实单调趋势',
+            highlight: true,
+            onPlay: () => {
+              lv.phase = 3;
+              document.getElementById('canvas-fog').classList.add('hidden');
+              sfx.combo();
+              addScore(80, 1.8, 2.0, '跨星域合成：紫卡【对勾函数】！', 'warning');
+              spawnParticles(0.5, 0.5, getThemeColors().warning, 26);
+              renderLevel3UI();
+              requestAnimationFrame(resizeCanvas);
+            }
+          }
+        ]);
+      } else {
+        // Phase 3: Coordinate eye unlocked!
+        const val = lv.probeX + 4 / lv.probeX;
+        document.getElementById('play-objective').textContent = '对勾函数在 [2, +∞) 单调递增！拖动探针锁定 [3, 5] 上的最低点并发动终结！';
+        document.getElementById('viewport-readout').textContent = `探针 x = ${lv.probeX.toFixed(1)} → f(x) = ${val.toFixed(2)}`;
+        document.getElementById('sub-mechanic-panel').innerHTML = '';
+        if (!document.getElementById('lv3-slider')) {
+          document.getElementById('canvas-controls').innerHTML = `
+            <div class="flex items-center justify-between text-xs">
+              <label class="font-semibold" for="lv3-slider">沿有效区间 [3, 5] 滑动探针寻找最小值</label>
+              <span id="lv3-slider-val" class="font-mono font-bold text-[var(--warning)]"></span>
+            </div>
+            <input id="lv3-slider" type="range" min="3" max="5" step="0.1" value="${lv.probeX}" class="w-full"
+              oninput="state.lv.probeX = parseFloat(this.value); renderLevel3UI(); drawCanvas();" />
+            <div class="flex justify-between text-xs font-mono text-[var(--muted-foreground)]">
+              <span>左端点 x=3 (y=13/3≈4.33)</span><span>右端点 x=5 (y=29/5=5.80)</span>
+            </div>
+          `;
+        }
+        document.getElementById('lv3-slider-val').textContent = `x = ${lv.probeX.toFixed(1)} , y = ${val.toFixed(2)}`;
+        setFeedback('看图像一目了然：拐点 (2, 4) 在左侧外部，区间 <strong>[3, 5]</strong> 整段单调递增！滑到最低点后打出新合成的紫卡【对勾函数】！', 'success');
+        renderCards([
+          {
+            name: '【对勾函数】单调取值终结',
+            color: 'purple',
+            desc: '锁定当前探针点为区间最小值并点亮星链 #1',
+            highlight: Math.abs(lv.probeX - 3) < 0.05,
+            onPlay: () => {
+              if (Math.abs(lv.probeX - 3) < 0.05) {
+                recordPitfall('p3', true);
+                addScore(110, 2.5, 2.5, '跨星域共振 ×2.5！最小值 13/3', 'success');
+                completeLevel('<strong>金色星链 #1（不等式 × 函数）已联通！</strong>记住这个高一神级切换：均值不等式取等失败时，绝不慌乱，立刻切入<strong>对勾函数单调性</strong>在端点秒杀最值（f(3) = 13/3）！');
+              } else {
+                sfx.pitfall();
+                shakeConsole();
+                setFeedback(`当前探针在 x = ${lv.probeX.toFixed(1)}（y = ${val.toFixed(2)}），因为曲线在 [3, 5] 单调递增，继续往左滑到端点 <strong>x = 3</strong> 才是最小值！`, 'warning');
+              }
+            }
+          }
+        ]);
+      }
+    }
+
+    // =========================================================================
+    // LEVEL 4: 指数套娃的坍缩 (星域 IV × II × I 金色星链 #2)
+    // =========================================================================
+    function initLevel4() {
+      state.lv = {
+        step: 1, // 1: 4^x - 2^x - 2 <= 0; 2: t^2 - t - 2 <= 0; 3: factored; 4: done
+        domainSealed: false,
+        factored: false
+      };
+      document.getElementById('viewport-title').textContent = '降维同步视界 · 指数 ↔ 二次坍缩';
+      renderLevel4UI();
+    }
+
+    function renderLevel4UI() {
+      const lv = state.lv;
+      const progressPct = lv.step === 1 ? 20 : lv.step === 2 ? (lv.domainSealed ? 60 : 45) : lv.step === 3 ? 82 : 100;
+      document.getElementById('stage-header').innerHTML = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold">连击破局：步骤 ${Math.min(lv.step, 3)} / 3</span>
+          <span class="font-mono ${lv.domainSealed ? 'text-[var(--success)] font-bold' : 'text-[var(--warning)]'}">
+            ${lv.step === 1 ? '等待结构识别' : lv.domainSealed ? '🛡 新元锁 t > 0 已激活' : '⚠ 警告：尚未锁定新元范围'}
+          </span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-[var(--content)] overflow-hidden">
+          <div class="h-full bg-[var(--primary)] transition-all" style="width:${progressPct}%"></div>
+        </div>
+      `;
+
+      document.getElementById('canvas-controls').innerHTML = '';
+      document.getElementById('sub-mechanic-panel').innerHTML = '';
+
+      if (lv.step === 1) {
+        document.getElementById('play-objective').textContent = '识别 4ˣ 与 2ˣ 的平方结构，通过换元将其折叠成二次不等式！';
+        document.getElementById('viewport-readout').textContent = '原函数 y = 4ˣ - 2ˣ - 2';
+        setExpression('待解指数不等式', '4ˣ - 2ˣ - 2 ≤ 0', '提示：4ˣ = (2ˣ)²');
+        setFeedback('面对高阶指数不等式，别硬算——看看哪张变形卡能把整个式子<strong>降维坍缩</strong>成星域 II 的二次不等式？');
+        renderCards([
+          {
+            name: '换元术：令 t = 2ˣ',
+            color: 'red',
+            desc: '将指数结构折叠为关于 t 的一元二次不等式',
+            highlight: true,
+            onPlay: () => {
+              lv.step = 2;
+              sfx.combo();
+              addScore(70, 1.5, 1.5, '降维坍缩！4ˣ → t²', 'primary');
+              spawnParticles(0.5, 0.5, getThemeColors().primary, 20);
+              renderLevel4UI();
+              drawCanvas();
+            }
+          },
+          {
+            name: '直接两边取对数',
+            color: 'gold',
+            desc: '试图对 4ˣ - 2ˣ - 2 直接套用 log₂',
+            onPlay: () => {
+              sfx.pitfall();
+              shakeConsole();
+              setFeedback('<strong>结构不匹配：</strong>对数可以把“乘除”拆成“加减”，但无法拆分“和差式”！应优先识别 4ˣ = (2ˣ)² 打出<strong>换元术</strong>。', 'warning');
+            }
+          }
+        ]);
+      } else if (lv.step === 2) {
+        document.getElementById('play-objective').textContent = '式子已坍缩为 t² - t - 2 ≤ 0！注意检查换元后的隐含范围再解二次不等式！';
+        document.getElementById('viewport-readout').textContent = lv.domainSealed ? 'g(t) = t² - t - 2 (t > 0)' : 'g(t) = t² - t - 2 (未封锁 t ≤ 0 禁区)';
+        setExpression(
+          '降维后的一元二次不等式',
+          't² - t - 2 ≤ 0',
+          lv.domainSealed ? '已激活蓝卡封印：t = 2ˣ > 0' : '⚠ 暗物质风险：t = 2ˣ 是否可以是负数？'
+        );
+        if (!lv.domainSealed) {
+          setFeedback('式子已经变成最熟悉的二次不等式了！<strong>老手直觉提醒：</strong>换元之后，最好立刻做什么防坑动作？');
+        } else {
+          setFeedback('<strong>完美格挡！</strong>你提前锁死了 <strong>t > 0</strong>，自动切除了负半轴暗物质区！现在召唤星域 II 的「因式分解」解出 t 的范围！', 'success');
+        }
+        renderCards([
+          {
+            name: '定义域封印：锁定 t > 0',
+            color: 'blue',
+            desc: '因为 t = 2ˣ 恒大于 0，提前封锁负数禁区触发完美格挡',
+            disabled: lv.domainSealed,
+            highlight: !lv.domainSealed,
+            onPlay: () => {
+              lv.domainSealed = true;
+              sfx.parry();
+              recordPitfall('p4', true);
+              addScore(60, 2.0, 2.0, '🛡 完美格挡！锁定 t > 0', 'success');
+              spawnParticles(0.35, 0.5, getThemeColors().primary, 22);
+              renderLevel4UI();
+              drawCanvas();
+            }
+          },
+          {
+            name: '因式分解：(t - 2)(t + 1) ≤ 0',
+            color: 'red',
+            desc: '召唤星域 II 二次不等式求解 t 的区间',
+            highlight: lv.domainSealed,
+            onPlay: () => {
+              lv.factored = true;
+              lv.step = 3;
+              sfx.combo();
+              addScore(70, lv.domainSealed ? 2.5 : 1.8, 2.2, '星域 II 联动：-1 ≤ t ≤ 2', 'primary');
+              renderLevel4UI();
+              drawCanvas();
+            }
+          }
+        ]);
+      } else if (lv.step === 3) {
+        document.getElementById('viewport-readout').textContent = lv.domainSealed ? '有效区间：0 < t ≤ 2' : '待截断区间：-1 ≤ t ≤ 2';
+        document.getElementById('play-objective').textContent = lv.domainSealed
+          ? '已锁定 0 < 2ˣ ≤ 2，利用指数函数单调性脱壳还原 x！'
+          : '得到 -1 ≤ 2ˣ ≤ 2，小心负数端点的暗物质陷阱！';
+        setExpression(
+          '还原原变量 x（t = 2ˣ）',
+          lv.domainSealed ? '0 &lt; 2ˣ ≤ 2' : '-1 ≤ 2ˣ ≤ 2',
+          lv.domainSealed ? '指数函数 y = 2ˣ 在 ℝ 上严格单调递增' : '⚠ 注意左侧 -1：能直接对 -1 取 log₂ 吗？'
+        );
+        if (lv.domainSealed) {
+          setFeedback('只差临门一脚！因为 <strong>y = 2ˣ 单调递增</strong> 且 2¹ = 2，打出星域 III 的「单调剥壳」即可终结！', 'success');
+        } else {
+          setFeedback('当前解出 <strong>-1 ≤ 2ˣ ≤ 2</strong>。如果你刚才忘了贴「定义域封印」，现在还能补救——或者看看强行还原会发生什么。', 'warning');
+        }
+        renderCards([
+          {
+            name: '定义域封印：截断 t > 0',
+            color: 'blue',
+            desc: '将 [-1, 2] 与 (0, +∞) 取交集，净化为 0 < t ≤ 2',
+            disabled: lv.domainSealed,
+            highlight: !lv.domainSealed,
+            onPlay: () => {
+              lv.domainSealed = true;
+              sfx.parry();
+              addScore(50, 2.2, 2.2, '补全封印：0 < 2ˣ ≤ 2', 'success');
+              renderLevel4UI();
+              drawCanvas();
+            }
+          },
+          {
+            name: '单调剥壳：还原 x ≤ 1',
+            color: 'gold',
+            desc: '利用 y = 2ˣ 单调递增脱去外层指数，解得最终答案',
+            highlight: lv.domainSealed,
+            onPlay: () => {
+              if (!lv.domainSealed) {
+                sfx.pitfall();
+                shakeConsole();
+                recordPitfall('p4', false);
+                setFeedback('<strong>暗物质反噬 #04「换元遗忘新元范围」！</strong>左端 2ˣ ≥ -1 中，-1 不能取对数！请先打出蓝卡「定义域封印」把区间截断为 <strong>0 < t ≤ 2</strong>！', 'error');
+              } else {
+                addScore(100, 3.0, 2.5, '三域连击 ×7.5 爆分清屏！', 'success');
+                completeLevel('<strong>金色星链 #2（指对幂 × 不等式 × 集合）已点亮！</strong>你打出了高一最经典的四连招：<strong>换元降维 → 新元锁域 t > 0 → 二次不等式 → 单调剥壳还原 x ≤ 1</strong>！');
+              }
+            }
+          }
+        ]);
+      }
+    }
+
+    // =========================================================================
+    // LEVEL 5: 五域终极 Boss · 混沌谐波体 (星域 V × IV × III × II × I)
+    // =========================================================================
+    function initLevel5() {
+      state.lv = {
+        phase: 1, // 1A: double angle; 1B: subst t=sinx; 1C: unit circle lock; 2A: param sep; 2B: laser probe & fire
+        step: '1A',
+        thetaDeg: 0,
+        scannedCircle: false,
+        laserM: -0.4,
+        pickMin: -2,
+        pickMax: 0
+      };
+      document.getElementById('viewport-title').textContent = 'Boss 视界 · 单位圆罗盘与参变分离台';
+      renderLevel5UI();
+    }
+
+    function renderLevel5UI() {
+      const lv = state.lv;
+      const bossHp = lv.step === '1A' ? 100 : lv.step === '1B' ? 78 : lv.step === '1C' ? 58 : lv.step === '2A' ? 35 : 18;
+      document.getElementById('stage-header').innerHTML = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-[var(--error)]">BOSS：混沌谐波体（${lv.step.startsWith('1') ? '阶段一 · 代数剥壳' : '阶段二 · 参变分离终结'}）</span>
+          <span class="font-mono font-bold">HP ${bossHp}%</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-[var(--content)] overflow-hidden border border-[var(--border)]">
+          <div class="h-full transition-all duration-300" style="width:${bossHp}%; background:${lv.step.startsWith('1') ? 'var(--error)' : 'var(--warning)'}"></div>
+        </div>
+      `;
+
+      if (lv.step !== '1C' && lv.step !== '2B') {
+        document.getElementById('canvas-controls').innerHTML = '';
+      }
+      if (lv.step !== '2B') {
+        document.getElementById('sub-mechanic-panel').innerHTML = '';
+      }
+
+      if (lv.step === '1A') {
+        document.getElementById('play-objective').textContent = '一阶段：统一函数名！将 cos2x 与 sinx 化为同一种三角函数。';
+        document.getElementById('viewport-readout').textContent = 'x ∈ [0, π/2] · 双频混沌态';
+        setExpression('Boss 核心方程（要求存在零点）', 'cos(2x) + 2sin(x) + m = 0', '给定定义域：x ∈ [0, π/2]');
+        setFeedback('最终 Boss 同时混杂了 <strong>cos(2x)</strong> 与 <strong>sin(x)</strong>！用星域 V 的二倍角公式统一成单一函数名！');
+        renderCards([
+          {
+            name: '二倍角：cos2x = 1 - 2sin²x',
+            color: 'red',
+            desc: '精准统一全部项为 sinx 结构',
+            highlight: true,
+            onPlay: () => {
+              lv.step = '1B';
+              sfx.combo();
+              addScore(75, 1.5, 1.5, '护盾裂纹！统一为 sinx', 'primary');
+              spawnParticles(0.5, 0.45, getThemeColors().primary, 20);
+              renderLevel5UI();
+              drawCanvas();
+            }
+          },
+          {
+            name: '二倍角：cos2x = 2cos²x - 1',
+            color: 'red',
+            desc: '将其展开为 cos²x 形式',
+            onPlay: () => {
+              sfx.pitfall();
+              shakeConsole();
+              setFeedback('式子后面还有一个一次项 <strong>+2sin(x)</strong>，化成 cos²x 会导致 sin 与 cos 共存无法换元！换另一张二倍角公式。', 'warning');
+            }
+          }
+        ]);
+      } else if (lv.step === '1B') {
+        document.getElementById('play-objective').textContent = '函数名已统一！打出「换元术」折叠成关于 t 的二次方程！';
+        document.getElementById('viewport-readout').textContent = '单频正弦化完成';
+        setExpression('化简后方程', '-2sin²x + 2sin(x) + 1 + m = 0', 'x ∈ [0, π/2]');
+        setFeedback('现在整个式子只剩 sinx 了！立刻联动星域 IV 的老朋友——<strong>换元术</strong>！');
+        renderCards([
+          {
+            name: '换元术：令 t = sin x',
+            color: 'red',
+            desc: '将三角方程降维为关于 t 的二次方程',
+            highlight: true,
+            onPlay: () => {
+              lv.step = '1C';
+              sfx.combo();
+              addScore(75, 2.0, 2.0, '二次降维！Chain ×2.0', 'primary');
+              renderLevel5UI();
+              drawCanvas();
+            }
+          }
+        ]);
+      } else if (lv.step === '1C') {
+        const rad = lv.thetaDeg * Math.PI / 180;
+        const sinVal = Math.sin(rad);
+        document.getElementById('play-objective').textContent = '拖动单位圆罗盘扫过 x ∈ [0, π/2]，锁定新变量 t = sin x 的精确范围！';
+        document.getElementById('viewport-readout').textContent = `θ = ${lv.thetaDeg}° → sin θ = ${sinVal.toFixed(2)}`;
+        setExpression('降维方程（待锁新元值域）', '-2t² + 2t + 1 + m = 0', '请用左侧单位圆罗盘确认 x ∈ [0, 90°] 时 t = sin x 的取值范围');
+
+        if (!document.getElementById('lv5-theta-slider')) {
+          document.getElementById('canvas-controls').innerHTML = `
+            <div class="flex items-center justify-between text-xs">
+              <label class="font-semibold" for="lv5-theta-slider">旋转单位圆罗盘 θ ∈ [0°, 90°]</label>
+              <span id="lv5-theta-val" class="font-mono font-bold text-[var(--primary)]"></span>
+            </div>
+            <input id="lv5-theta-slider" type="range" min="0" max="90" step="5" value="${lv.thetaDeg}" class="w-full"
+              oninput="state.lv.thetaDeg = parseInt(this.value,10); if(state.lv.thetaDeg>=85) state.lv.scannedCircle=true; renderLevel5UI(); drawCanvas();" />
+            <div class="flex justify-between text-xs font-mono text-[var(--muted-foreground)]">
+              <span>0 (sin=0)</span><span>45° (sin≈0.71)</span><span>π/2 (sin=1)</span>
+            </div>
+          `;
+        }
+        document.getElementById('lv5-theta-val').innerHTML = `θ = ${lv.thetaDeg}° &nbsp;|&nbsp; 纵投影 sinθ = ${sinVal.toFixed(2)}`;
+
+        setFeedback(lv.scannedCircle
+          ? '罗盘扫描完成！在第一象限 [0, π/2]，纵坐标投影从 <strong>0</strong> 连续上升至 <strong>1</strong>！快锁定范围击碎一阶段护盾！'
+          : '拖动左侧滑块把单位圆指针从 0° 转到 90°（π/2），亲眼观察纵投影 sinθ 的变化范围！');
+
+        renderCards([
+          {
+            name: '定义域封印：锁定 t ∈ [0, 1]',
+            color: 'blue',
+            desc: '利用单位圆第一象限投影精确框定 t 范围',
+            highlight: lv.scannedCircle,
+            onPlay: () => {
+              lv.step = '2A';
+              sfx.parry();
+              addScore(80, 2.5, 2.5, '一阶段护盾击碎！进入参变分离', 'warning');
+              spawnParticles(0.5, 0.5, getThemeColors().warning, 26);
+              renderLevel5UI();
+              drawCanvas();
+            }
+          },
+          {
+            name: '粗心锁域：t ∈ [-1, 1]',
+            color: 'blue',
+            desc: '直接套用整个实数轴上的 sinx 值域',
+            onPlay: () => {
+              sfx.pitfall();
+              shakeConsole();
+              setFeedback('<strong>注意限定区间！</strong>题目限制了 x ∈ [0, π/2]（第一象限），纵坐标投影非负，是 <strong>[0, 1]</strong> 而不是 [-1, 1]！', 'error');
+            }
+          }
+        ]);
+      } else if (lv.step === '2A') {
+        document.getElementById('play-objective').textContent = '二阶段开启！打出「参变分离激光」，把参数 m 独立出来转化成曲线交点问题！';
+        document.getElementById('viewport-readout').textContent = 't ∈ [0, 1] 闭区间锁定';
+        setExpression('在 t ∈ [0, 1] 上存在实根', '-2t² + 2t + 1 + m = 0', '目标：分离参数 m，转为求抛物线在 [0, 1] 上的值域');
+        setFeedback('最爽的一步来了！把含参方程变成 <strong>m = g(t)</strong>，方程有根 ⇔ 水平激光 <strong>y = m</strong> 与曲线 <strong>y = g(t)</strong> 有交点！', 'success');
+        renderCards([
+          {
+            name: '参变分离激光：m = 2t² - 2t - 1',
+            color: 'gold',
+            desc: '将参数 m 化作可拖动水平激光束，扫描闭区间抛物线弧段',
+            highlight: true,
+            onPlay: () => {
+              lv.step = '2B';
+              sfx.combo();
+              addScore(90, 3.0, 3.0, '五域全联通！Synergy ×3.0！', 'warning');
+              spawnParticles(0.5, 0.5, getThemeColors().warning, 28);
+              renderLevel5UI();
+              drawCanvas();
+            }
+          }
+        ]);
+      } else if (lv.step === '2B') {
+        const m = lv.laserM;
+        const interCount = (m < -1.5 - 1e-6 || m > -1.0 + 1e-6) ? 0 : (Math.abs(m - (-1.5)) < 1e-6 ? 1 : 2);
+        document.getElementById('play-objective').textContent = '拖动水平激光 y = m 扫描抛物线弧段，锁定有交点的 m 范围并发动终结技！';
+        document.getElementById('viewport-readout').textContent = `激光 y = ${m.toFixed(2)} | 实时交点数：${interCount}`;
+        setExpression('数形终结：水平激光与弧段相交', 'm = 2t² - 2t - 1 &nbsp; (t ∈ [0, 1])', '对称轴 t = 0.5 落在区间内！顶点 (0.5, -1.5)，端点 (0, -1) 与 (1, -1)');
+
+        if (!document.getElementById('lv5-laser-slider')) {
+          document.getElementById('canvas-controls').innerHTML = `
+            <div class="flex items-center justify-between text-xs">
+              <label class="font-semibold" for="lv5-laser-slider">上下扫描水平激光束 y = m</label>
+              <span id="lv5-laser-val" class="font-mono font-bold"></span>
+            </div>
+            <input id="lv5-laser-slider" type="range" min="-2.2" max="0.2" step="0.05" value="${lv.laserM}" class="w-full"
+              oninput="state.lv.laserM = parseFloat(this.value); renderLevel5UI(); drawCanvas();" />
+            <div class="flex justify-between text-xs font-mono text-[var(--muted-foreground)]">
+              <span>-2.2</span><span>顶点 -1.5 (-3/2)</span><span>端点 -1.0</span><span>0.2</span>
+            </div>
+          `;
+        }
+        const laserSpan = document.getElementById('lv5-laser-val');
+        laserSpan.className = `font-mono font-bold ${interCount > 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`;
+        laserSpan.innerHTML = `m = ${m.toFixed(2)} &nbsp;|&nbsp; 交点数：${interCount} ${interCount > 0 ? '(有零点 ✓)' : '(无解 ✗)'}`;
+
+        if (!document.getElementById('lv5-pick-min')) {
+          document.getElementById('sub-mechanic-panel').innerHTML = `
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-2">
+              <div class="text-xs font-semibold">根据激光扫描结果，选择 m 的有效区间 [下界, 上界]</div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)] block">下界 m_min</span>
+                  <select id="lv5-pick-min" onchange="state.lv.pickMin = parseFloat(this.value);" class="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 font-mono">
+                    <option value="-2" ${lv.pickMin === -2 ? 'selected' : ''}>-2</option>
+                    <option value="-1.5" ${lv.pickMin === -1.5 ? 'selected' : ''}>-3/2 (-1.5)</option>
+                    <option value="-1" ${lv.pickMin === -1 ? 'selected' : ''}>-1</option>
+                  </select>
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)] block">上界 m_max</span>
+                  <select id="lv5-pick-max" onchange="state.lv.pickMax = parseFloat(this.value);" class="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 font-mono">
+                    <option value="-1.5" ${lv.pickMax === -1.5 ? 'selected' : ''}>-3/2 (-1.5)</option>
+                    <option value="-1" ${lv.pickMax === -1 ? 'selected' : ''}>-1</option>
+                    <option value="0" ${lv.pickMax === 0 ? 'selected' : ''}>0</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          `;
+        }
+
+        setFeedback('拖动左侧水平激光束扫描发光弧段，找出有交点的最低点与最高点，在上方选定 <strong>[下界, 上界]</strong> 后发动终结技！');
+        renderCards([
+          {
+            name: '【五域星链终结技】锁定 m 区间',
+            color: 'purple',
+            desc: '提交参数 m 范围，一举击溃混沌谐波体！',
+            highlight: true,
+            onPlay: () => {
+              if (lv.pickMin === -1.5 && lv.pickMax === -1) {
+                recordPitfall('p5', true);
+                addScore(150, 3.5, 3.0, '★ 五域全星链合击 · 完美破局！', 'success');
+                completeLevel('<strong>高一五大星域全部贯通！</strong>一道看似棘手的三角零点压轴题，被你拆解成了丝滑的连锁反应：<strong>二倍角统一 → 换元降维 → 单位圆锁域 [0,1] → 参变分离激光 → 闭区间二次顶点最值 [-3/2, -1]</strong>。这就是高中数学真正“连成一张网”的感觉！');
+              } else if (lv.pickMin === -1 && lv.pickMax === -1) {
+                sfx.pitfall();
+                shakeConsole();
+                recordPitfall('p5', false);
+                setFeedback('<strong>触发暗物质 #05「只看端点漏顶点」！</strong>两端点 t=0 和 t=1 的值都是 -1，但抛物线向下弯到了对称轴顶点 <strong>t=0.5 处的 -3/2 (-1.5)</strong>！请把下界调至 -3/2。', 'error');
+              } else {
+                sfx.pitfall();
+                shakeConsole();
+                setFeedback('再上下拖动左侧水平激光束观察：只有在 <strong>-1.5 (-3/2)</strong> 到 <strong>-1</strong> 之间，激光才与发光抛物线弧有交点！', 'warning');
+              }
+            }
+          }
+        ]);
+      }
+    }
+
+    // =========================================================================
+    // 8. CANVAS RENDERERS (ALL 5 LEVELS + PARTICLES)
+    // =========================================================================
+    function drawCanvas() {
+      const wrap = document.getElementById('canvas-wrap');
+      if (!wrap || wrap.clientWidth === 0) return;
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      const c = getThemeColors();
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = c.bg;
+      ctx.fillRect(0, 0, w, h);
+
+      if (state.currentLevelId === 1) drawLevel1Canvas(w, h, c);
+      if (state.currentLevelId === 2) drawLevel2Canvas(w, h, c);
+      if (state.currentLevelId === 3) drawLevel3Canvas(w, h, c);
+      if (state.currentLevelId === 4) drawLevel4Canvas(w, h, c);
+      if (state.currentLevelId === 5) drawLevel5Canvas(w, h, c);
+
+      // Draw particles
+      particles.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawCoordGrid(w, h, c, xMin, xMax, yMin, yMax) {
+      const toX = x => ((x - xMin) / (xMax - xMin)) * w;
+      const toY = y => h - ((y - yMin) / (yMax - yMin)) * h;
+
+      ctx.save();
+      ctx.strokeStyle = c.border;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.35;
+      for (let x = Math.ceil(xMin); x <= Math.floor(xMax); x++) {
+        const px = toX(x);
+        ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+      }
+      for (let y = Math.ceil(yMin); y <= Math.floor(yMax); y++) {
+        const py = toY(y);
+        ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+      }
+      ctx.restore();
+
+      // Axes
+      ctx.save();
+      ctx.strokeStyle = c.muted;
+      ctx.lineWidth = 1.6;
+      const y0 = toY(0), x0 = toX(0);
+      if (y0 >= 0 && y0 <= h) {
+        ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(w, y0); ctx.stroke();
+      }
+      if (x0 >= 0 && x0 <= w) {
+        ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0, h); ctx.stroke();
+      }
+      // Tick labels
+      ctx.fillStyle = c.muted;
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      for (let x = Math.ceil(xMin); x <= Math.floor(xMax); x++) {
+        if (x === 0) continue;
+        const px = toX(x);
+        if (px > 18 && px < w - 18) ctx.fillText(String(x), px, Math.min(Math.max(y0 + 16, 16), h - 8));
+      }
+      ctx.textAlign = 'right';
+      for (let y = Math.ceil(yMin); y <= Math.floor(yMax); y++) {
+        if (y === 0) continue;
+        const py = toY(y);
+        if (py > 16 && py < h - 14) ctx.fillText(String(y), Math.min(Math.max(x0 - 6, 26), w - 6), py + 4);
+      }
+      ctx.restore();
+
+      return { toX, toY };
+    }
+
+    function drawPoint(x, y, fill, stroke, radius = 5.5, hollow = false) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = hollow ? fill : stroke;
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // --- Lv.1 Number Line ---
+    function drawLevel1Canvas(w, h, c) {
+      const lv = state.lv;
+      const xMin = -5, xMax = 6;
+      const toX = x => ((x - xMin) / (xMax - xMin)) * (w - 60) + 30;
+      const axisY = h * 0.56;
+
+      // Main Axis
+      ctx.strokeStyle = c.muted;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(20, axisY); ctx.lineTo(w - 20, axisY); ctx.stroke();
+      // Arrow
+      ctx.beginPath(); ctx.moveTo(w - 28, axisY - 5); ctx.lineTo(w - 18, axisY); ctx.lineTo(w - 28, axisY + 5); ctx.stroke();
+
+      ctx.fillStyle = c.muted;
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      for (let x = -4; x <= 5; x++) {
+        const px = toX(x);
+        ctx.beginPath(); ctx.moveTo(px, axisY - 5); ctx.lineTo(px, axisY + 5); ctx.stroke();
+        ctx.fillText(String(x), px, axisY + 22);
+      }
+
+      if (lv.stage === 1) {
+        // Band A: (-2, 3]
+        const yA = axisY - 56;
+        ctx.strokeStyle = c.c1;
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(toX(-2), yA); ctx.lineTo(toX(3), yA); ctx.stroke();
+        drawPoint(toX(-2), yA, c.bg, c.c1, 6, true);
+        drawPoint(toX(3), yA, c.bg, c.c1, 6, false);
+        ctx.fillStyle = c.c1;
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('集合 A = (-2, 3]', toX(-2), yA - 14);
+
+        // Band B: [1, +∞)
+        const yB = axisY - 24;
+        ctx.strokeStyle = c.c5;
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(toX(1), yB); ctx.lineTo(w - 22, yB); ctx.stroke();
+        drawPoint(toX(1), yB, c.bg, c.c5, 6, false);
+        ctx.fillStyle = c.c5;
+        ctx.fillText('集合 B = [1, +∞)', toX(1) + 8, yB - 10);
+
+        // Sliced overlap highlight
+        if (lv.sliced) {
+          ctx.fillStyle = c.warning;
+          ctx.globalAlpha = 0.16;
+          ctx.fillRect(toX(1), yA - 6, toX(3) - toX(1), axisY - yA + 6);
+          ctx.globalAlpha = 1;
+
+          ctx.strokeStyle = c.warning;
+          ctx.lineWidth = 7;
+          ctx.beginPath(); ctx.moveTo(toX(1), axisY); ctx.lineTo(toX(3), axisY); ctx.stroke();
+          drawPoint(toX(1), axisY, c.bg, c.warning, 7, !lv.leftClosed);
+          drawPoint(toX(3), axisY, c.bg, c.warning, 7, !lv.rightClosed);
+
+          ctx.fillStyle = c.warning;
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 13px ui-monospace, monospace';
+          ctx.fillText(`交集：${lv.leftClosed ? '[' : '('}1, 3${lv.rightClosed ? ']' : ')'}`, toX(2), axisY + 46);
+        }
+      } else {
+        // Stage 2: C = (-∞, -1), D = [2, +∞)
+        const yC = axisY - 40;
+        ctx.strokeStyle = c.c1;
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(22, yC); ctx.lineTo(toX(-1), yC); ctx.stroke();
+        drawPoint(toX(-1), yC, c.bg, c.c1, 6, true);
+        ctx.fillStyle = c.c1;
+        ctx.textAlign = 'right';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('C = (-∞, -1)', toX(-1) - 10, yC - 14);
+
+        ctx.strokeStyle = c.c2;
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(toX(2), yC); ctx.lineTo(w - 22, yC); ctx.stroke();
+        drawPoint(toX(2), yC, c.bg, c.c2, 6, false);
+        ctx.fillStyle = c.c2;
+        ctx.textAlign = 'left';
+        ctx.fillText('D = [2, +∞)', toX(2) + 10, yC - 14);
+
+        ctx.fillStyle = c.muted;
+        ctx.textAlign = 'center';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('← 无任何重叠区域 →', toX(0.5), yC + 4);
+      }
+    }
+
+    // --- Lv.2 Parabola Lab ---
+    function drawLevel2Canvas(w, h, c) {
+      const lv = state.lv;
+      const { toX, toY } = drawCoordGrid(w, h, c, -1.5, 5.5, -5.5, 6.5);
+      const f = x => x * x - 4 * x + lv.c;
+      const delta = 16 - 4 * lv.c;
+
+      // Target rings in Stage 1
+      if (lv.stage === 1) {
+        [1, 3].forEach(rx => {
+          ctx.save();
+          ctx.strokeStyle = c.warning;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(toX(rx), toY(0), 12, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      // Highlight solution set of f(x) > 0 on x-axis
+      ctx.save();
+      ctx.strokeStyle = c.success;
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.7;
+      if (delta < 0) {
+        ctx.beginPath(); ctx.moveTo(0, toY(0)); ctx.lineTo(w, toY(0)); ctx.stroke();
+      } else if (Math.abs(delta) < 1e-6) {
+        ctx.beginPath(); ctx.moveTo(0, toY(0)); ctx.lineTo(toX(2) - 7, toY(0)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(toX(2) + 7, toY(0)); ctx.lineTo(w, toY(0)); ctx.stroke();
+      } else {
+        const r1 = 2 - Math.sqrt(delta) / 2;
+        const r2 = 2 + Math.sqrt(delta) / 2;
+        ctx.beginPath(); ctx.moveTo(0, toY(0)); ctx.lineTo(toX(r1), toY(0)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(toX(r2), toY(0)); ctx.lineTo(w, toY(0)); ctx.stroke();
+      }
+      ctx.restore();
+
+      // Parabola curve
+      ctx.save();
+      ctx.strokeStyle = delta < 0 ? c.success : c.primary;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i <= 220; i++) {
+        const x = -1.5 + (7 * i) / 220;
+        const y = f(x);
+        const px = toX(x), py = toY(y);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Vertex
+      drawPoint(toX(2), toY(lv.c - 4), c.bg, c.warning, 5.5, false);
+
+      // Real roots
+      if (delta > 1e-6) {
+        const r1 = 2 - Math.sqrt(delta) / 2;
+        const r2 = 2 + Math.sqrt(delta) / 2;
+        drawPoint(toX(r1), toY(0), c.bg, c.error, 6, false);
+        drawPoint(toX(r2), toY(0), c.bg, c.error, 6, false);
+      } else if (Math.abs(delta) < 1e-6) {
+        drawPoint(toX(2), toY(0), c.bg, c.error, 7, true);
+        ctx.fillStyle = c.error;
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('相切点 f(2)=0', toX(2), toY(0) + 22);
+      }
+    }
+
+    // --- Lv.3 Hook Function ---
+    function drawLevel3Canvas(w, h, c) {
+      const lv = state.lv;
+      const { toX, toY } = drawCoordGrid(w, h, c, 0, 6.5, 0, 8.5);
+      const f = x => x + 4 / x;
+
+      // Active interval band [3, 5]
+      ctx.save();
+      ctx.fillStyle = c.warning;
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(toX(3), 0, toX(5) - toX(3), h);
+      ctx.restore();
+
+      // Dashed base curve on (0.5, 6.2]
+      ctx.save();
+      ctx.strokeStyle = c.muted;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (let i = 0; i <= 180; i++) {
+        const x = 0.55 + (5.7 * i) / 180;
+        const px = toX(x), py = toY(f(x));
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Highlight active arc [3, 5]
+      ctx.save();
+      ctx.strokeStyle = c.warning;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i <= 80; i++) {
+        const x = 3 + (2 * i) / 80;
+        const px = toX(x), py = toY(f(x));
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Out-of-bounds AM-GM vertex (2, 4)
+      drawPoint(toX(2), toY(4), c.bg, c.error, 6, true);
+      ctx.fillStyle = c.error;
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('均值取等点 (2, 4) 越界!', toX(2), toY(4) + 22);
+
+      // Probe point on [3, 5]
+      if (lv.phase === 3) {
+        const px = toX(lv.probeX);
+        const py = toY(f(lv.probeX));
+        ctx.save();
+        ctx.strokeStyle = c.success;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, toY(0)); ctx.stroke();
+        ctx.restore();
+
+        drawPoint(px, py, c.bg, c.success, 7, false);
+        ctx.fillStyle = c.success;
+        ctx.font = 'bold 12px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`(${lv.probeX.toFixed(1)}, ${f(lv.probeX).toFixed(2)})`, px + 8, py - 8);
+      }
+    }
+
+    // --- Lv.4 Substitution Collapse ---
+    function drawLevel4Canvas(w, h, c) {
+      const lv = state.lv;
+      if (lv.step === 1) {
+        const { toX, toY } = drawCoordGrid(w, h, c, -2.5, 2.5, -4, 6);
+        ctx.save();
+        ctx.strokeStyle = c.primary;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i <= 180; i++) {
+          const x = -2.5 + (5 * i) / 180;
+          const y = Math.pow(4, x) - Math.pow(2, x) - 2;
+          const px = toX(x), py = toY(y);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+        drawPoint(toX(1), toY(0), c.bg, c.warning, 6, false);
+        ctx.fillStyle = c.fg;
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('原曲线 y = 4ˣ - 2ˣ - 2（等待换元坍缩）', 14, 22);
+      } else {
+        const { toX, toY } = drawCoordGrid(w, h, c, -2.2, 3.5, -3.5, 5.5);
+        // Forbidden zone t <= 0
+        ctx.save();
+        ctx.fillStyle = lv.domainSealed ? c.error : c.muted;
+        ctx.globalAlpha = lv.domainSealed ? 0.14 : 0.08;
+        ctx.fillRect(0, 0, toX(0), h);
+        ctx.restore();
+
+        ctx.fillStyle = lv.domainSealed ? c.error : c.muted;
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(lv.domainSealed ? '🛡 禁区已封锁 (t ≤ 0)' : '未封锁区域 (t ≤ 0)', 10, 22);
+
+        // Parabola g(t) = t^2 - t - 2
+        ctx.save();
+        ctx.strokeStyle = c.primary;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i <= 180; i++) {
+          const t = -2.2 + (5.7 * i) / 180;
+          const y = t * t - t - 2;
+          const px = toX(t), py = toY(y);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Highlight interval on t-axis
+        if (lv.factored) {
+          ctx.save();
+          ctx.strokeStyle = lv.domainSealed ? c.success : c.warning;
+          ctx.lineWidth = 6;
+          const leftT = lv.domainSealed ? 0 : -1;
+          ctx.beginPath(); ctx.moveTo(toX(leftT), toY(0)); ctx.lineTo(toX(2), toY(0)); ctx.stroke();
+          drawPoint(toX(leftT), toY(0), c.bg, lv.domainSealed ? c.success : c.warning, 6, lv.domainSealed);
+          drawPoint(toX(2), toY(0), c.bg, lv.domainSealed ? c.success : c.warning, 6, false);
+          ctx.restore();
+        }
+      }
+    }
+
+    // --- Lv.5 Boss: Unit Circle + Parametric Separation Laser ---
+    function drawLevel5Canvas(w, h, c) {
+      const lv = state.lv;
+      if (lv.step === '1A' || lv.step === '1B') {
+        // Show chaotic double-freq wave f(x) = cos(2x) + 2sin(x) on [0, pi/2]
+        const { toX, toY } = drawCoordGrid(w, h, c, -0.3, 2.0, -0.5, 2.5);
+        ctx.save();
+        ctx.strokeStyle = c.error;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i <= 160; i++) {
+          const x = (Math.PI / 2) * (i / 160);
+          const y = Math.cos(2 * x) + 2 * Math.sin(x);
+          const px = toX(x), py = toY(y);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = c.error;
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('Boss 混沌态波形：cos(2x) + 2sin(x)  (x ∈ [0, π/2])', 14, 22);
+      } else if (lv.step === '1C') {
+        // Interactive Unit Circle Compass!
+        const cx = w * 0.48, cy = h * 0.56;
+        const R = Math.min(w, h) * 0.34;
+
+        // Axes
+        ctx.strokeStyle = c.border;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(cx - R - 30, cy); ctx.lineTo(cx + R + 35, cy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx, cy + R + 25); ctx.lineTo(cx, cy - R - 30); ctx.stroke();
+
+        // Circle
+        ctx.strokeStyle = c.muted;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+        // Swept first quadrant sector [0, theta]
+        const rad = lv.thetaDeg * Math.PI / 180;
+        ctx.save();
+        ctx.fillStyle = c.primary;
+        ctx.globalAlpha = 0.16;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, R, 0, -rad, true);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Radius vector
+        const px = cx + R * Math.cos(rad);
+        const py = cy - R * Math.sin(rad);
+        ctx.strokeStyle = c.primary;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+
+        // Vertical sin(theta) projection on y-axis & right side
+        ctx.strokeStyle = c.warning;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, py); ctx.stroke();
+
+        ctx.save();
+        ctx.strokeStyle = c.warning;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(cx, py); ctx.stroke();
+        ctx.restore();
+
+        drawPoint(px, py, c.bg, c.primary, 6.5, false);
+        drawPoint(cx, py, c.bg, c.warning, 6, false);
+
+        ctx.fillStyle = c.warning;
+        ctx.font = 'bold 12px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`sin θ = ${Math.sin(rad).toFixed(2)}`, cx - 10, py + 4);
+
+        ctx.fillStyle = c.fg;
+        ctx.textAlign = 'left';
+        ctx.fillText('单位圆罗盘 · 观察第一象限纵投影范围 [0, 1]', 14, 22);
+      } else {
+        // Phase 2A / 2B: Parametric Separation Laser! g(t) = 2t^2 - 2t - 1 on [0, 1]
+        const { toX, toY } = drawCoordGrid(w, h, c, -0.35, 1.35, -2.3, 0.3);
+        const g = t => 2 * t * t - 2 * t - 1;
+
+        // Band [0, 1]
+        ctx.save();
+        ctx.fillStyle = c.primary;
+        ctx.globalAlpha = 0.08;
+        ctx.fillRect(toX(0), 0, toX(1) - toX(0), h);
+        ctx.restore();
+
+        // Ghost extension outside [0, 1]
+        ctx.save();
+        ctx.strokeStyle = c.muted;
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let i = 0; i <= 120; i++) {
+          const t = -0.3 + (1.6 * i) / 120;
+          const px = toX(t), py = toY(g(t));
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Active glowing parabolic arc on [0, 1]
+        ctx.save();
+        ctx.strokeStyle = c.warning;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        for (let i = 0; i <= 100; i++) {
+          const t = i / 100;
+          const px = toX(t), py = toY(g(t));
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Key points: endpoints (0,-1), (1,-1) and vertex (0.5, -1.5)
+        drawPoint(toX(0), toY(-1), c.bg, c.warning, 5.5, false);
+        drawPoint(toX(1), toY(-1), c.bg, c.warning, 5.5, false);
+        drawPoint(toX(0.5), toY(-1.5), c.bg, c.success, 6.5, false);
+
+        ctx.fillStyle = c.fg;
+        ctx.font = '12px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('顶点 (0.5, -1.5)', toX(0.5), toY(-1.5) + 20);
+        ctx.fillText('(1, -1)', toX(1) + 22, toY(-1) - 8);
+
+        // Horizontal Laser y = m in step 2B
+        if (lv.step === '2B') {
+          const m = lv.laserM;
+          const ly = toY(m);
+          const hasHit = m >= -1.5 - 1e-6 && m <= -1.0 + 1e-6;
+          ctx.save();
+          ctx.strokeStyle = hasHit ? c.success : c.error;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(w, ly); ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = hasHit ? c.success : c.error;
+          ctx.font = 'bold 12px ui-monospace, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(`激光 y = ${m.toFixed(2)}`, 10, ly - 8);
+
+          // Draw exact intersection sparks!
+          if (hasHit) {
+            const disc = Math.max(0, 4 + 8 * (1 + m)); // 2t^2 - 2t - (1+m) = 0 -> (2 ± sqrt(4 + 8(1+m)))/4
+            const t1 = (2 - Math.sqrt(disc)) / 4;
+            const t2 = (2 + Math.sqrt(disc)) / 4;
+            [t1, t2].forEach(ti => {
+              if (ti >= -1e-4 && ti <= 1 + 1e-4) {
+                drawPoint(toX(ti), ly, c.bg, c.success, 7.5, false);
+              }
+            });
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 9. BOOTSTRAP & LIVE THEME / RESIZE SYNC
+    // =========================================================================
+    window.addEventListener('themechange', () => {
+      drawCanvas();
+      if (state.view === 'map') renderStarMap();
+    });
+
+    const ro = new ResizeObserver(() => {
+      if (state.view === 'play') resizeCanvas();
+    });
+    ro.observe(document.getElementById('canvas-wrap'));
+
+    updateScoreHUD();
+    switchView('map');
+  </script>
+</body>
+</html>
